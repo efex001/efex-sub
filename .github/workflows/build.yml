@@ -66,6 +66,9 @@ jobs:
           echo "name=$NAME" >> "$GITHUB_OUTPUT"
           mkdir -p out
           cp android/app/build/outputs/apk/fdroid/release/*.apk out/efex-sub.apk
+          # İmzasız APK TV'ye kurulmaz ("Uygulama yüklenmedi"): imza yoksa yayınlama
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$APKSIGNER" verify --print-certs out/efex-sub.apk | head -3
           python3 - "$CODE" "$NAME" <<'PY'
           import json, sys, pathlib
           code, name = int(sys.argv[1]), sys.argv[2]

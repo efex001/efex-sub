@@ -30,8 +30,8 @@ android {
         applicationId "com.efex.sub"
         minSdk 24
         targetSdk 36
-        versionCode 11
-        versionName "0.6.1"
+        versionCode 12
+        versionName "0.6.2"
         buildConfigField "String", "EFEX_SERVER", "\"https://efex-sub.efekan-ucan.workers.dev\""
         buildConfigField "String", "EFEX_UPDATE_URL", "\"https://github.com/efex001/efex-sub/releases/latest/download/version.json\""
         buildConfigField "String", "EFEX_SOURCE_URL", "\"https://github.com/efex001/efex-sub\""
@@ -126,7 +126,15 @@ android {
         properties.load(propertiesFile.newDataInputStream())
     }
 
-	if(properties.containsKey("chiakiKeystore")) {
+	if(System.getenv("EFEX_KEYSTORE") != null && file(System.getenv("EFEX_KEYSTORE")).exists()) {
+        // GitHub Actions: anahtar Secrets'tan gelir (build.yml)
+        println("Efex Sub: imzalama açık")
+        buildTypes.release.signingConfig = signingConfigs.release
+        signingConfigs.release.storeFile = file(System.getenv("EFEX_KEYSTORE"))
+        signingConfigs.release.storePassword = System.getenv("EFEX_KEYSTORE_PW")
+        signingConfigs.release.keyAlias = System.getenv("EFEX_KEY_ALIAS")
+        signingConfigs.release.keyPassword = System.getenv("EFEX_KEY_PW")
+    } else if(properties.containsKey("chiakiKeystore")) {
         println("Enabling Local Signing")
         buildTypes.release.signingConfig = signingConfigs.release
         buildTypes.debug.signingConfig = signingConfigs.release
