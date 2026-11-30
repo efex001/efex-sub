@@ -1,0 +1,17 @@
+name: Sony giriş ekranı kontrolü
+on:
+  push:
+    branches: [auth-check]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Uygulamanın açtığı Sony giriş adresini dene
+        run: |
+          URL="https://auth.api.sonyentertainmentnetwork.com/2.0/oauth/authorize?service_entity=urn:service-entity:psn&response_type=code&client_id=ba495a24-818c-472b-b12d-ff231c1b5745&redirect_uri=https://remoteplay.dl.playstation.net/remoteplay/redirect&scope=psn:clientapp&request_locale=en_US&ui=pr&service_logo=ps&layout_type=popup&smcid=remoteplay&prompt=always&PlatformPrivacyWs1=minimal&"
+          UA="Mozilla/5.0 (Linux; Android 11; MiTV-AFKR0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"
+          echo "== 1. istek"; curl -s -A "$UA" -o /dev/null -D - "$URL" | grep -iE "^HTTP|^location" | sed -E 's/(cid|state|duid)=[^&]*/\1=…/g'
+          echo "== yönlendirmeler sonu"; curl -s -L -A "$UA" -o page.html -w "son: %{http_code} %{url_effective}\n" "$URL" | sed -E 's/\?.*//'
+          echo "== sayfa başlığı"; grep -oiE "<title>[^<]*</title>" page.html | head -2
+          grep -oiE "invalid_client|invalid_redirect|unauthorized_client|error[\"=:][^&\"]{0,40}" page.html | sort | uniq -c | head
+          echo "== giriş formu var mı"; grep -ciE "signin|sign-in|password|email" page.html
