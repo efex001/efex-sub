@@ -107,7 +107,7 @@ const t = async (name, fn) => { calls.length = 0; await fn(); passed++; console.
 
 // ---------------------------------------------------------------- temel
 await t("ping çalışıyor", async () => {
-  assert.equal((await call("/api/ping", { method: "GET" })).data.version, "0.6.3");
+  assert.equal((await call("/api/ping", { method: "GET" })).data.version, "0.6.4");
 });
 
 await t("panel sayfası geliyor ve içindeki JS hatasız", async () => {
@@ -181,6 +181,38 @@ await t("anlık sunucu hatasında bir kez tekrar dener", async () => {
   globalThis.fetch = orig;
   assert.ok(r.data.translations[0]);
   assert.equal(n, 2);
+});
+
+await t("bozuk çeviri (tekrarlayan harf) havuza girmez, yeniden denenir", async () => {
+  let n = 0;
+  const orig = globalThis.fetch;
+  globalThis.fetch = async (u, i) => {
+    if (++n === 1) return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(["Polisler basmadan tüymemi" + "k".repeat(40)]) }] } }] }), { status: 200 });
+    return orig(u, i);
+  };
+  const r = await member("/api/translate", { lines: ["We need to leave before the cops show up."] }, code);
+  globalThis.fetch = orig;
+  assert.equal(n, 2);
+  assert.doesNotMatch(r.data.translations[0], /kkkkk/);
+  const row = await env.DB.prepare("SELECT target FROM translations WHERE source = ?").bind("We need to leave before the cops show up.").first();
+  assert.doesNotMatch(row.target, /kkkkk/);
+});
+
+await t("havuzdaki eski bozuk çeviri silinip yeniden çevrilir", async () => {
+  const src = "Where did you park the boat?";
+  await member("/api/translate", { lines: [src] }, code);
+  await env.DB.prepare("UPDATE translations SET target = ? WHERE source = ?").bind("Tekneyi nereye parktunnnnnnnnnnnn", src).run();
+  const r = await member("/api/translate", { lines: [src] }, code);
+  assert.doesNotMatch(r.data.translations[0], /nnnnn/);
+  assert.equal(r.data.cached[0], false);
+});
+
+await t("looksBroken: kaynaktaki uzatma bozuk sayılmaz", async () => {
+  const { looksBroken } = await import("../src/core.js");
+  assert.equal(looksBroken("Noooooo!", "Hayııııır!"), false);
+  assert.equal(looksBroken("Get in.", "Bin artık kkkkkkkk"), true);
+  assert.equal(looksBroken("Hi.", "Selam."), false);
+  assert.equal(looksBroken("Ha.", "hahahahahahaha"), true);
 });
 
 await t("günlük hak dolunca satır çevrilmeden döner (İngilizce kalır), panel uyarır", async () => {

@@ -25,7 +25,7 @@
  * IP başına 10 denemede 30 dk kilitlenir.
  */
 
-const VERSION = "0.6.3";
+const VERSION = "0.6.4";
 const MAX_LINES_PER_REQUEST = 8;
 const MAX_LINE_LENGTH = 400;
 
@@ -270,6 +270,19 @@ function parseJsonArray(text, expected) {
   return arr.map((s) => String(s).trim());
 }
 
+/**
+ * Modelin bozuk çıktısını yakalar: aynı harfin art arda tekrarı ("tüymemikkkkkkk…")
+ * ya da kaynağa göre anlamsız uzunluk. Kaynakta da aynı tekrar varsa ("Noooooo") bozuk sayılmaz.
+ */
+export function looksBroken(source, target) {
+  const t = String(target || "");
+  if (!t.trim()) return true;
+  const run = /(\p{L})\1{4,}/u;
+  if (run.test(t) && !run.test(String(source || ""))) return true;
+  if (/(\S{2,8})\1{4,}/u.test(t) && !/(\S{2,8})\1{4,}/u.test(String(source || ""))) return true;
+  return t.length > String(source || "").length * 2.5 + 40;
+}
+
 /** Gemini/Gemma hata kodlarını sınıflandırır. */
 async function classifyGeminiError(res, model) {
   const text = await res.text().catch(() => "");
@@ -290,16 +303,18 @@ async function classifyGeminiError(res, model) {
 
 async function geminiCall(lines, key, model) {
   const isGemma = model.toLowerCase().startsWith("gemma");
+  // Sonsuz tekrara giren çıktı uzayıp gitmesin
+  const maxTokens = Math.min(4096, 256 + lines.join("").length * 3);
   // Gemma modelleri sistem talimatı ve JSON modu desteklemiyor; talimat mesajın içine yazılır.
   const body = isGemma
     ? {
         contents: [{ role: "user", parts: [{ text: `${STYLE_PROMPT}\n\nSatırlar:\n${JSON.stringify(lines)}` }] }],
-        generationConfig: { temperature: 0.3 },
+        generationConfig: { temperature: 0.3, maxOutputTokens: maxTokens },
       }
     : {
         systemInstruction: { parts: [{ text: STYLE_PROMPT }] },
         contents: [{ role: "user", parts: [{ text: JSON.stringify(lines) }] }],
-        generationConfig: { temperature: 0.3, responseMimeType: "application/json" },
+        generationConfig: { temperature: 0.3, responseMimeType: "application/json", maxOutputTokens: maxTokens },
       };
   let res;
   try {
@@ -314,7 +329,9 @@ async function geminiCall(lines, key, model) {
   if (!res.ok) throw await classifyGeminiError(res, model);
   const data = await res.json();
   const text = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("") || "";
-  return parseJsonArray(text, lines.length);
+  const out = parseJsonArray(text, lines.length);
+  if (out.some((tr, i) => looksBroken(lines[i], tr))) throw new ProviderError("bad_output", "Bozuk çeviri", `${model}: bozuk çeviri (tekrarlayan harf)`);
+  return out;
 }
 
 function geminiModels(env) {
@@ -345,6 +362,8 @@ export async function translateWithGeminiKey(lines, key, env) {
           await sleep(env.__TEST_FAST ? 1 : 600);
           continue;
         }
+        // Bozuk çıktı rastgele olur: aynı modelle bir kez daha dene
+        if (e.kind === "bad_output" && attempt === 0) continue;
         break; // sıradaki modele geç
       }
     }
@@ -479,7 +498,11 @@ async function handleTranslate(request, env) {
   // 1) Ortak havuz
   for (let i = 0; i < lines.length; i++) {
     const row = await db.prepare("SELECT target FROM translations WHERE hash = ?").bind(hashes[i]).first();
-    if (row) {
+    // Havuza daha önce bozuk girmiş çeviri silinir ve yeniden çevrilir
+    if (row && looksBroken(lines[i], row.target)) {
+      await db.prepare("DELETE FROM translations WHERE hash = ?").bind(hashes[i]).run();
+      missing.push(i);
+    } else if (row) {
       results[i] = row.target;
       fromCache[i] = true;
     } else missing.push(i);
