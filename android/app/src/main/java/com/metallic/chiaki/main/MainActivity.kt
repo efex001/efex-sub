@@ -157,7 +157,14 @@ class MainActivity : AppCompatActivity()
 		viewModel.registeredHosts.observe(this, Observer { ConsoleShortcuts.update(this, it) })
 		// Not again when the activity is recreated
 		if(savedInstanceState == null)
+		{
 			connectHostFromIntent(intent)
+			// Efex Sub: açılınca son oynanan PS5'e kendiliğinden bağlan (geri sayım iptal edilebilir)
+			if(connectHostMac == null && intent?.action != ACTION_PLAY && com.metallic.chiaki.efex.EfexSettings.load(this).autoStart)
+				ConsoleShortcuts.lastPlayed(this)?.let { last ->
+					connectHostFromIntent(playIntent(this, last.mac, last.name))
+				}
+		}
 		viewModel.psnSignInExpired.observe(this, Observer { expired ->
 			if(expired)
 				showPsnSignInExpired()

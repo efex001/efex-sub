@@ -172,6 +172,13 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 		efexSettings = EfexSettings.load(this)
 		dubbingEngine = DubbingEngine(this) { showEfexNotice(it) }
 		subtitleEngine?.dubbing = dubbingEngine
+		subtitleEngine?.onRegionFound = { st ->
+			if(!efexPreviewing)
+			{
+				efexSettings = st
+				applyEfexLayout(st, false)
+			}
+		}
 		applyDubSettings(efexSettings)
 		binding.root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
 			// Sadece görüntünün yeri/boyutu değişince yeniden konumla (yoksa yerleşim döngüsü olur)
@@ -356,7 +363,7 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 			binding.efexSubtitle.visibility = View.GONE
 			applyEfexLayout(efexSettings, false)
 			hideSystemUI()
-		}).show()
+		}, recent = subtitleEngine?.recent() ?: emptyList()).show()
 	}
 
 	private fun efexStreamView(): android.view.SurfaceView? = when {

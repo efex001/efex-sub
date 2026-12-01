@@ -152,6 +152,21 @@ object EfexClient
 		}
 	}
 
+	/** Yanlış çeviriyi Efekan'ın paneline bildirir. Ağ isteği yapar, ana iş parçacığında çağırma. */
+	fun report(context: Context, source: String): Boolean
+	{
+		val code = savedCode(context) ?: return false
+		return try
+		{
+			val (status, json) = post(context, "/api/report", code, JSONObject().put("source", source))
+			status == 200 && json?.optBoolean("ok") == true
+		}
+		catch(e: Exception)
+		{
+			false
+		}
+	}
+
 	/** Ağ isteği yapar, ana iş parçacığında çağırma. */
 	fun translate(context: Context, lines: List<String>): EfexResult<TranslationResult>
 	{

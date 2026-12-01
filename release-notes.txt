@@ -1,9 +1,4 @@
-Efex Sub 0.6.2
-- Kurulum düzeltildi: uygulama artık TV'ye sorunsuz kuruluyor ("Uygulama yüklenmedi" hatası giderildi).
-- Zayıf TV'lerde altyazı okuma hızı otomatik ayarlanıyor, oyun görüntüsü takılmıyor.
-- YENİ: Konuşanın adı. Oyun altyazısında konuşanın adı varsa ("Lucia: …") Türkçe altyazıda da turuncu olarak görünür.
-- YENİ: Dublajda her karakter hep aynı Türkçe sesle konuşur (TV'de saklanır). Ayarlardan sıfırlanabilir.
-- YENİ: Ayarlarda "Bağlantıyı test et": internet, sunucu, kod ve çeviri tek tuşla kontrol edilir.
-- YENİ: Ayarlarda bugün kalan çeviri hakkı görünür.
-- Altyazı ve dublaj daha hızlı geliyor; internet bir anlık koparsa replik yeniden çevriliyor.
-- Güncelleme ekranı açılamayan TV'lerde uygulama artık kapanmıyor.
+Efex Sub 0.7.0
+- YENİ: Açılınca PS5'e kendiliğinden bağlanır (son oynanan PS5). İstemezsen ayarlardan kapatabilirsin.
+- YENİ: Altyazının yerini kendisi bulur; turuncu çerçeveyi ayarlamana gerek kalmaz. "Yeniden bul" ile tekrar aratabilirsin.
+- YENİ: Yanlış çeviri gördüysen oyun içi menüden "Bildir"e bas; Efekan düzeltsin.

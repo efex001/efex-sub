@@ -107,7 +107,7 @@ const t = async (name, fn) => { calls.length = 0; await fn(); passed++; console.
 
 // ---------------------------------------------------------------- temel
 await t("ping çalışıyor", async () => {
-  assert.equal((await call("/api/ping", { method: "GET" })).data.version, "0.6.4");
+  assert.equal((await call("/api/ping", { method: "GET" })).data.version, "0.7.0");
 });
 
 await t("panel sayfası geliyor ve içindeki JS hatasız", async () => {
@@ -205,6 +205,35 @@ await t("havuzdaki eski bozuk çeviri silinip yeniden çevrilir", async () => {
   const r = await member("/api/translate", { lines: [src] }, code);
   assert.doesNotMatch(r.data.translations[0], /nnnnn/);
   assert.equal(r.data.cached[0], false);
+});
+
+await t("yanlış çeviri bildirimi panelde görünür, düzeltince kalkar", async () => {
+  const src = "Report this line please.";
+  await member("/api/translate", { lines: [src] }, code);
+  const r1 = await member("/api/report", { source: src }, code);
+  assert.equal(r1.status, 200);
+  await member("/api/report", { source: src }, code); // aynı kişi iki kez: tek sayılır
+  const none = await member("/api/report", { source: "Never translated line." }, code);
+  assert.equal(none.status, 404);
+  let o = await admin("overview");
+  const rep = o.data.reports.find((r) => r.source === src);
+  assert.ok(rep, "bildirim listede olmalı");
+  assert.equal(rep.n, 1);
+  await admin("pool/edit", { hash: rep.hash, target: "Bu satırı bildir lütfen." });
+  o = await admin("overview");
+  assert.equal(o.data.reports.find((r) => r.source === src), undefined);
+  // Doğru, kaldır
+  await member("/api/report", { source: src }, code);
+  o = await admin("overview");
+  const again = o.data.reports.find((r) => r.source === src);
+  await admin("reports/dismiss", { hash: again.hash });
+  o = await admin("overview");
+  assert.equal(o.data.reports.length, 0);
+});
+
+await t("bildirim kodsuz yapılamaz", async () => {
+  const r = await call("/api/report", { method: "POST", body: { source: "x y z" } });
+  assert.equal(r.status, 401);
 });
 
 await t("looksBroken: kaynaktaki uzatma bozuk sayılmaz", async () => {

@@ -44,6 +44,10 @@ class SubtitleEngine(
 		private const val MAX_BITMAP_WIDTH = 1280
 		private const val SAME_TEXT_RATIO = 0.82
 		private const val NOTICE_COOLDOWN_MS = 60_000L
+		/** Otomatik bulma sırasında okunan alan */
+		private const val SCAN_LEFT = 0.04f
+		private const val SCAN_TOP = 0.45f
+		private const val SCAN_BOTTOM = 0.99f
 		private const val RETRY_MS = 2500L
 	}
 
@@ -66,6 +70,17 @@ class SubtitleEngine(
 			if(!value.showStatus)
 				main.post { debugView?.visibility = View.GONE }
 		}
+
+	/** Otomatik bulma bölgeyi ayarlayınca çağrılır (ayarı kaydedip çerçeveyi güncellemek için) */
+	@Volatile var onRegionFound: ((EfexSettings) -> Unit)? = null
+
+	/** Otomatik bulma: altyazı adayı kutular (görüntü oranı olarak: sol, üst, sağ, alt) */
+	private val candidates = ArrayDeque<FloatArray>()
+
+	/** Son gösterilen replikler (hatalı çeviri bildirmek için), en yenisi başta */
+	private val recentLines = ArrayDeque<RecentLine>()
+
+	fun recent(): List<RecentLine> = synchronized(recentLines) { recentLines.toList() }
 
 	/** Türkçe dublaj (beta); null ya da kapalıysa sadece altyazı */
 	@Volatile var dubbing: DubbingEngine? = null
@@ -134,11 +149,14 @@ class SubtitleEngine(
 		if(frame.width() <= 0 || frame.height() <= 0)
 			return
 		val st = settings
+		// Otomatik bulma sürerken ekranın alt yarısının tamamı okunur
+		val area = if(st.scanning) floatArrayOf(SCAN_LEFT, SCAN_TOP, 1f - SCAN_LEFT, SCAN_BOTTOM)
+			else floatArrayOf(st.regionLeft, st.regionTop, st.regionRight, st.regionBottom)
 		val src = Rect(
-			(frame.width() * st.regionLeft).toInt(),
-			(frame.height() * st.regionTop).toInt(),
-			(frame.width() * st.regionRight).toInt(),
-			(frame.height() * st.regionBottom).toInt())
+			(frame.width() * area[0]).toInt(),
+			(frame.height() * area[1]).toInt(),
+			(frame.width() * area[2]).toInt(),
+			(frame.height() * area[3]).toInt())
 		if(src.width() < 16 || src.height() < 16)
 			return
 		val scale = min(1f, MAX_BITMAP_WIDTH.toFloat() / src.width())
@@ -155,7 +173,7 @@ class SubtitleEngine(
 				if(result == PixelCopy.SUCCESS)
 				{
 					copyFailures = 0
-					recognize(bmp, started)
+					recognize(bmp, started, area.takeIf { st.scanning })
 				}
 				else
 				{
@@ -173,7 +191,7 @@ class SubtitleEngine(
 		}
 	}
 
-	private fun recognize(bmp: Bitmap, started: Long)
+	private fun recognize(bmp: Bitmap, started: Long, scanArea: FloatArray?)
 	{
 		val image = InputImage.fromBitmap(bmp, 0)
 		recognizer.process(image)
@@ -182,7 +200,8 @@ class SubtitleEngine(
 				{
 					val ms = SystemClock.elapsedRealtime() - started
 					intervalMs = (intervalMs * 0.8 + (ms * 1.5).coerceIn(INTERVAL_MS.toDouble(), 900.0) * 0.2).toLong()
-					handleText(extractSubtitle(text, bmp.width), ms)
+					val found = if(scanArea != null) scanSubtitle(text, bmp, scanArea) else extractSubtitle(text, bmp.width)
+					handleText(found, ms)
 				}
 				finally
 				{
@@ -204,6 +223,68 @@ class SubtitleEngine(
 			cx in 0.15f..0.85f && line.text.count { it.isLetter() } >= 2
 		}.sortedBy { it.boundingBox?.top ?: 0 }
 		return lines.joinToString(" ") { it.text.trim() }.replace(Regex("\\s+"), " ").trim()
+	}
+
+	/**
+	 * Otomatik bulma: alt yarıdaki ortalanmış, cümle gibi görünen en alttaki satır grubunu altyazı sayar.
+	 * Aynı yerde birkaç kez görülünce okuma bölgesini oraya göre ayarlar ve kaydeder.
+	 */
+	private fun scanSubtitle(text: Text, bmp: Bitmap, area: FloatArray): String
+	{
+		val w = bmp.width.toFloat()
+		val h = bmp.height.toFloat()
+		val lines = text.textBlocks.flatMap { it.lines }.filter { line ->
+			val box = line.boundingBox ?: return@filter false
+			val cx = box.centerX() / w
+			val words = line.text.trim().split(Regex("\\s+")).count { it.count(Char::isLetter) >= 2 }
+			cx in 0.3f..0.7f && words >= 3 && line.text.count { it.isLetter() } >= 10
+		}
+		if(lines.isEmpty())
+			return ""
+		// En alttaki satırdan yukarı doğru, aralarında boşluk olmayan satırlar aynı altyazıdır
+		val sorted = lines.sortedByDescending { it.boundingBox!!.bottom }
+		val group = mutableListOf(sorted.first())
+		for(line in sorted.drop(1))
+		{
+			val top = group.last().boundingBox!!
+			val b = line.boundingBox!!
+			if(top.top - b.bottom < top.height() * 1.2f) group.add(line) else break
+		}
+		val boxes = group.map { it.boundingBox!! }
+		val fx = { x: Float -> area[0] + x / w * (area[2] - area[0]) }
+		val fy = { y: Float -> area[1] + y / h * (area[3] - area[1]) }
+		val box = floatArrayOf(fx(boxes.minOf { it.left }.toFloat()), fy(boxes.minOf { it.top }.toFloat()),
+			fx(boxes.maxOf { it.right }.toFloat()), fy(boxes.maxOf { it.bottom }.toFloat()))
+		observeCandidate(box, boxes.maxOf { it.height() } / h * (area[3] - area[1]))
+		return group.sortedBy { it.boundingBox!!.top }.joinToString(" ") { it.text.trim() }.replace(Regex("\\s+"), " ").trim()
+	}
+
+	private fun observeCandidate(box: FloatArray, lineHeight: Float)
+	{
+		candidates.addLast(box)
+		while(candidates.size > 6)
+			candidates.removeFirst()
+		// Son görülenlerin çoğu aynı yerdeyse (alt kenar ±%4) altyazı orası
+		val same = candidates.filter { kotlin.math.abs(it[3] - box[3]) < 0.04f }
+		if(same.size < 3)
+			return
+		val st = settings.copy()
+		val top = same.minOf { it[1] }
+		val bottom = same.maxOf { it[3] }
+		val half = max(same.maxOf { maxOf(0.5f - it[0], it[2] - 0.5f) } + 0.06f, 0.32f)
+		// İki satırlık altyazıya yer kalsın
+		st.regionBottom = (bottom + lineHeight * 0.8f + 0.02f).coerceAtMost(1f)
+		st.regionTop = (minOf(top, st.regionBottom - lineHeight * 2.8f) - 0.03f).coerceIn(0.3f, st.regionBottom - 0.08f)
+		st.regionWidth = (half * 2f).coerceIn(0.6f, 1f)
+		st.regionLocked = true
+		st.sanitize()
+		candidates.clear()
+		settings = st
+		st.save(appContext)
+		main.post {
+			onRegionFound?.invoke(st.copy())
+			showNotice("Altyazının yeri bulundu, okuma çerçevesi ayarlandı")
+		}
 	}
 
 	private fun keyOf(s: String) = s.lowercase().filter { it.isLetterOrDigit() || it == ' ' }.replace(Regex(" +"), " ").trim()
@@ -260,6 +341,12 @@ class SubtitleEngine(
 		main.post {
 			if(currentKey != key)
 				return@post
+			synchronized(recentLines) {
+				if(recentLines.firstOrNull()?.source != speaker.line)
+					recentLines.addFirst(RecentLine(speaker.line, tr))
+				while(recentLines.size > 5)
+					recentLines.removeLast()
+			}
 			if(settings.enabled)
 				showSubtitle(withName(speaker.name, tr))
 			dubbing?.speak(tr, sample, speaker.name, speaker.generic)
@@ -406,3 +493,6 @@ class SubtitleEngine(
 		}
 	}
 }
+
+/** Ekranda gösterilmiş bir replik: oyundaki İngilizce ve Türkçesi */
+class RecentLine(val source: String, val target: String)

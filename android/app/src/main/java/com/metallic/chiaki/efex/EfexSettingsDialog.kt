@@ -25,7 +25,9 @@ class EfexSettingsDialog(
 	/** Her değişiklikte çağrılır (önizleme) */
 	private val onPreview: (EfexSettings) -> Unit,
 	/** Panel kapanınca: kaydedildiyse yeni ayar, iptal edildiyse null */
-	private val onClose: (EfexSettings?) -> Unit
+	private val onClose: (EfexSettings?) -> Unit,
+	/** Son replikler: yanlış çeviriyi bildirmek için */
+	private val recent: List<RecentLine> = emptyList()
 )
 {
 	private val original = initial.copy()
@@ -34,6 +36,51 @@ class EfexSettingsDialog(
 	private val form = EfexSettingsForm(activity, initial) { onPreview(it) }
 
 	private fun dp(v: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, activity.resources.displayMetrics).roundToInt()
+
+	/** "Yanlış çeviri mi gördün?" — son 3 replik, her birinin yanında Bildir */
+	private fun reportSection(): LinearLayout
+	{
+		val section = LinearLayout(activity).apply {
+			orientation = LinearLayout.VERTICAL
+			setPadding(0, dp(8f), 0, dp(8f))
+		}
+		section.addView(TextView(activity).apply {
+			text = "Yanlış çeviri mi gördün? Bildir, Efekan düzeltsin."
+			setTextColor(Color.parseColor("#E8ECF1"))
+			setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+		})
+		val main = android.os.Handler(android.os.Looper.getMainLooper())
+		for(line in recent.take(3))
+		{
+			val row = LinearLayout(activity).apply {
+				orientation = LinearLayout.HORIZONTAL
+				gravity = android.view.Gravity.CENTER_VERTICAL
+				setPadding(0, dp(6f), 0, 0)
+			}
+			row.addView(TextView(activity).apply {
+				text = "${line.target}\n${line.source}"
+				setTextColor(Color.parseColor("#C9CED6"))
+				setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+				maxLines = 4
+				layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+			})
+			row.addView(Button(activity).apply {
+				text = "Bildir"
+				isAllCaps = false
+				setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+				setOnClickListener { b ->
+					b.isEnabled = false
+					text = "Gönderiliyor…"
+					Thread {
+						val ok = EfexClient.report(activity, line.source)
+						main.post { text = if(ok) "Bildirildi ✓" else "Gönderilemedi"; b.isEnabled = !ok }
+					}.start()
+				}
+			})
+			section.addView(row)
+		}
+		return section
+	}
 
 	fun show()
 	{
@@ -53,6 +100,8 @@ class EfexSettingsDialog(
 			setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
 			setPadding(0, dp(4f), 0, dp(4f))
 		})
+		if(recent.isNotEmpty())
+			content.addView(reportSection())
 		content.addView(form.build())
 
 		val buttons = LinearLayout(activity).apply {

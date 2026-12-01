@@ -75,6 +75,9 @@ const ADMIN_HTML = `<!DOCTYPE html>
   <h2>Arkadaşlar</h2>
   <div id="members"></div>
 
+  <h2>Bildirilen çeviriler</h2>
+  <div id="reports" class="pool"></div>
+
   <h2>Çeviri havuzu</h2>
   <div class="card">
     <div class="row"><input id="q" placeholder="Cümle ara (İngilizce ya da Türkçe)"><button class="ghost" onclick="searchPool()">Ara</button></div>
@@ -146,6 +149,13 @@ async function load(){
   const full = d.members.filter((m) => m.used_today >= m.daily_limit * 0.95);
   if (full.length) w.push("<b>Günlük hakkı dolanlar:</b> " + full.map((m) => esc(m.name)).join(", "));
   $("warnings").innerHTML = w.length ? '<h2>Uyarılar</h2><div class="card warn">' + w.join("<br>") + '<div class="sub" style="margin-top:6px">Bu sırada yeni cümleler çevrilmez, İngilizce altyazı görünür. Havuzdaki cümleler gelmeye devam eder.</div></div>' : "";
+  $("reports").innerHTML = (d.reports || []).length ? d.reports.map((r) =>
+    '<div class="card"><div class="src">' + esc(r.source) + '</div>' +
+    '<textarea rows="2" id="r_' + r.hash + '">' + esc(r.target) + '</textarea>' +
+    '<div class="actions"><button class="ghost" onclick="savePool(\\'' + r.hash + '\\', \\'r_\\')">Düzelt ve kaydet</button>' +
+    '<button class="ghost" onclick="dismissReport(\\'' + r.hash + '\\')">Doğru, kaldır</button>' +
+    '<span class="sub">' + r.n + ' bildirim · ' + esc(r.who) + ' · ' + esc(ago(r.last)) + '</span></div></div>'
+  ).join("") : '<div class="card sub">Bildirilen çeviri yok.</div>';
   $("members").innerHTML = d.members.length ? d.members.map(memberCard).join("") : '<div class="card sub">Henüz kod yok. Yukarıdan ilk kodu oluştur.</div>';
 }
 
@@ -205,7 +215,8 @@ async function searchPool(){
   } catch(e){ toast(e.message) }
 }
 
-async function savePool(hash){ try { await api("pool/edit", {hash, target: $("t_" + hash).value}); toast("Çeviri düzeltildi") } catch(e){ toast(e.message) } }
+async function savePool(hash, prefix){ try { await api("pool/edit", {hash, target: $((prefix || "t_") + hash).value}); toast("Çeviri düzeltildi"); load() } catch(e){ toast(e.message) } }
+async function dismissReport(hash){ try { await api("reports/dismiss", {hash}); toast("Bildirim kaldırıldı"); load() } catch(e){ toast(e.message) } }
 async function delPool(hash){ try { await api("pool/delete", {hash}); searchPool(); toast("Silindi, bir dahakine yeniden çevrilecek") } catch(e){ toast(e.message) } }
 
 $("pw").addEventListener("keydown", (e) => { if (e.key === "Enter") login() });

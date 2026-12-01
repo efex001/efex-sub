@@ -25,7 +25,7 @@
  * IP başına 10 denemede 30 dk kilitlenir.
  */
 
-const VERSION = "0.6.4";
+const VERSION = "0.7.0";
 const MAX_LINES_PER_REQUEST = 8;
 const MAX_LINE_LENGTH = 400;
 
@@ -151,6 +151,12 @@ async function ensureSchema(db) {
       first_at INTEGER NOT NULL,
       locked_until INTEGER NOT NULL DEFAULT 0,
       PRIMARY KEY (scope, ip)
+    )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS reports (
+      hash TEXT NOT NULL,
+      code TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (hash, code)
     )`),
     db.prepare(`CREATE TABLE IF NOT EXISTS status (
       name TEXT PRIMARY KEY,
@@ -705,6 +711,30 @@ async function startTts(text, voice, persona, style, env) {
   throw err;
 }
 
+/** Arkadaşın oyunda "Bildir"e bastığı yanlış çeviri: panelde listelenir */
+const MAX_REPORTS_PER_DAY = 50;
+async function handleReport(request, env) {
+  const db = env.DB;
+  const { member, error } = await authMember(request, db);
+  if (error) return error;
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return err("Geçersiz istek");
+  }
+  const line = normalizeLine(body?.source);
+  if (!line || line.length > MAX_LINE_LENGTH) return err("Satır boş ya da çok uzun");
+  const hash = await sha256(line);
+  const row = await db.prepare("SELECT hash FROM translations WHERE hash = ?").bind(hash).first();
+  if (!row) return err("Bu çeviri havuzda yok", 404);
+  const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+  const n = await db.prepare("SELECT COUNT(*) AS n FROM reports WHERE code = ? AND created_at > ?").bind(member.code, since).first();
+  if ((n?.n || 0) >= MAX_REPORTS_PER_DAY) return err("Bugün çok fazla bildirim yapıldı", 429);
+  await db.prepare("INSERT OR IGNORE INTO reports (hash, code, created_at) VALUES (?, ?, ?)").bind(hash, member.code, nowIso()).run();
+  return json({ ok: true });
+}
+
 async function handleSpeak(request, env, ctx) {
   const db = env.DB;
   const { member, error } = await authMember(request, db);
@@ -846,6 +876,14 @@ async function handleAdminApi(request, env, path) {
     const serverStatus = await db.prepare("SELECT value, updated_at FROM status WHERE name = 'server_key'").first();
     const ttsStatus = await db.prepare("SELECT value, updated_at FROM status WHERE name = 'tts'").first();
     const audioPool = await db.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(hits), 0) AS hits, COALESCE(SUM(LENGTH(pcm)), 0) AS bytes FROM audio").first();
+    const reports = await db
+      .prepare(
+        `SELECT t.hash, t.source, t.target, t.hits, t.edited, COUNT(r.code) AS n, MAX(r.created_at) AS last,
+                GROUP_CONCAT(COALESCE(m.name, r.code), ', ') AS who
+         FROM reports r JOIN translations t ON t.hash = r.hash LEFT JOIN members m ON m.code = r.code
+         GROUP BY r.hash ORDER BY last DESC LIMIT 50`
+      )
+      .all();
     return json({
       ok: true,
       version: VERSION,
@@ -860,6 +898,7 @@ async function handleAdminApi(request, env, path) {
       ttsModels: ttsModels(env),
       audioPool,
       members: members.results,
+      reports: reports.results,
       pool,
       today: todayTotals,
     });
@@ -897,6 +936,7 @@ async function handleAdminApi(request, env, path) {
   if (path === "/admin/api/members/delete") {
     await db.batch([
       db.prepare("DELETE FROM usage WHERE code = ?").bind(code),
+      db.prepare("DELETE FROM reports WHERE code = ?").bind(code),
       db.prepare("DELETE FROM members WHERE code = ?").bind(code),
     ]);
     return json({ ok: true });
@@ -915,11 +955,21 @@ async function handleAdminApi(request, env, path) {
   if (path === "/admin/api/pool/edit") {
     const target = String(body.target || "").trim();
     if (!body.hash || !target) return err("Eksik bilgi");
-    await db.prepare("UPDATE translations SET target = ?, edited = 1 WHERE hash = ?").bind(target, String(body.hash)).run();
+    await db.batch([
+      db.prepare("UPDATE translations SET target = ?, edited = 1 WHERE hash = ?").bind(target, String(body.hash)),
+      db.prepare("DELETE FROM reports WHERE hash = ?").bind(String(body.hash)),
+    ]);
     return json({ ok: true });
   }
   if (path === "/admin/api/pool/delete") {
-    await db.prepare("DELETE FROM translations WHERE hash = ?").bind(String(body.hash || "")).run();
+    await db.batch([
+      db.prepare("DELETE FROM translations WHERE hash = ?").bind(String(body.hash || "")),
+      db.prepare("DELETE FROM reports WHERE hash = ?").bind(String(body.hash || "")),
+    ]);
+    return json({ ok: true });
+  }
+  if (path === "/admin/api/reports/dismiss") {
+    await db.prepare("DELETE FROM reports WHERE hash = ?").bind(String(body.hash || "")).run();
     return json({ ok: true });
   }
 
@@ -1002,6 +1052,9 @@ const ADMIN_HTML = `<!DOCTYPE html>
   <h2>Arkadaşlar</h2>
   <div id="members"></div>
 
+  <h2>Bildirilen çeviriler</h2>
+  <div id="reports" class="pool"></div>
+
   <h2>Çeviri havuzu</h2>
   <div class="card">
     <div class="row"><input id="q" placeholder="Cümle ara (İngilizce ya da Türkçe)"><button class="ghost" onclick="searchPool()">Ara</button></div>
@@ -1073,6 +1126,13 @@ async function load(){
   const full = d.members.filter((m) => m.used_today >= m.daily_limit * 0.95);
   if (full.length) w.push("<b>Günlük hakkı dolanlar:</b> " + full.map((m) => esc(m.name)).join(", "));
   $("warnings").innerHTML = w.length ? '<h2>Uyarılar</h2><div class="card warn">' + w.join("<br>") + '<div class="sub" style="margin-top:6px">Bu sırada yeni cümleler çevrilmez, İngilizce altyazı görünür. Havuzdaki cümleler gelmeye devam eder.</div></div>' : "";
+  $("reports").innerHTML = (d.reports || []).length ? d.reports.map((r) =>
+    '<div class="card"><div class="src">' + esc(r.source) + '</div>' +
+    '<textarea rows="2" id="r_' + r.hash + '">' + esc(r.target) + '</textarea>' +
+    '<div class="actions"><button class="ghost" onclick="savePool(\\'' + r.hash + '\\', \\'r_\\')">Düzelt ve kaydet</button>' +
+    '<button class="ghost" onclick="dismissReport(\\'' + r.hash + '\\')">Doğru, kaldır</button>' +
+    '<span class="sub">' + r.n + ' bildirim · ' + esc(r.who) + ' · ' + esc(ago(r.last)) + '</span></div></div>'
+  ).join("") : '<div class="card sub">Bildirilen çeviri yok.</div>';
   $("members").innerHTML = d.members.length ? d.members.map(memberCard).join("") : '<div class="card sub">Henüz kod yok. Yukarıdan ilk kodu oluştur.</div>';
 }
 
@@ -1132,7 +1192,8 @@ async function searchPool(){
   } catch(e){ toast(e.message) }
 }
 
-async function savePool(hash){ try { await api("pool/edit", {hash, target: $("t_" + hash).value}); toast("Çeviri düzeltildi") } catch(e){ toast(e.message) } }
+async function savePool(hash, prefix){ try { await api("pool/edit", {hash, target: $((prefix || "t_") + hash).value}); toast("Çeviri düzeltildi"); load() } catch(e){ toast(e.message) } }
+async function dismissReport(hash){ try { await api("reports/dismiss", {hash}); toast("Bildirim kaldırıldı"); load() } catch(e){ toast(e.message) } }
 async function delPool(hash){ try { await api("pool/delete", {hash}); searchPool(); toast("Silindi, bir dahakine yeniden çevrilecek") } catch(e){ toast(e.message) } }
 
 $("pw").addEventListener("keydown", (e) => { if (e.key === "Enter") login() });
@@ -1177,6 +1238,7 @@ export default {
       if (path === "/api/login" && request.method === "POST") return await handleLogin(request, env);
       if (path === "/api/translate" && request.method === "POST") return await handleTranslate(request, env);
       if (path === "/api/speak" && request.method === "POST") return await handleSpeak(request, env, ctx);
+      if (path === "/api/report" && request.method === "POST") return await handleReport(request, env);
       return err("Bulunamadı", 404);
     } catch (e) {
       console.error(e);

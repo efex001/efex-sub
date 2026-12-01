@@ -35,6 +35,7 @@ export default {
       if (path === "/api/login" && request.method === "POST") return await handleLogin(request, env);
       if (path === "/api/translate" && request.method === "POST") return await handleTranslate(request, env);
       if (path === "/api/speak" && request.method === "POST") return await handleSpeak(request, env, ctx);
+      if (path === "/api/report" && request.method === "POST") return await handleReport(request, env);
       return err("Bulunamadı", 404);
     } catch (e) {
       console.error(e);

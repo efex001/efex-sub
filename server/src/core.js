@@ -25,7 +25,7 @@
  * IP başına 10 denemede 30 dk kilitlenir.
  */
 
-const VERSION = "0.6.4";
+const VERSION = "0.7.0";
 const MAX_LINES_PER_REQUEST = 8;
 const MAX_LINE_LENGTH = 400;
 
@@ -151,6 +151,12 @@ async function ensureSchema(db) {
       first_at INTEGER NOT NULL,
       locked_until INTEGER NOT NULL DEFAULT 0,
       PRIMARY KEY (scope, ip)
+    )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS reports (
+      hash TEXT NOT NULL,
+      code TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (hash, code)
     )`),
     db.prepare(`CREATE TABLE IF NOT EXISTS status (
       name TEXT PRIMARY KEY,
@@ -705,6 +711,30 @@ async function startTts(text, voice, persona, style, env) {
   throw err;
 }
 
+/** Arkadaşın oyunda "Bildir"e bastığı yanlış çeviri: panelde listelenir */
+const MAX_REPORTS_PER_DAY = 50;
+async function handleReport(request, env) {
+  const db = env.DB;
+  const { member, error } = await authMember(request, db);
+  if (error) return error;
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return err("Geçersiz istek");
+  }
+  const line = normalizeLine(body?.source);
+  if (!line || line.length > MAX_LINE_LENGTH) return err("Satır boş ya da çok uzun");
+  const hash = await sha256(line);
+  const row = await db.prepare("SELECT hash FROM translations WHERE hash = ?").bind(hash).first();
+  if (!row) return err("Bu çeviri havuzda yok", 404);
+  const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+  const n = await db.prepare("SELECT COUNT(*) AS n FROM reports WHERE code = ? AND created_at > ?").bind(member.code, since).first();
+  if ((n?.n || 0) >= MAX_REPORTS_PER_DAY) return err("Bugün çok fazla bildirim yapıldı", 429);
+  await db.prepare("INSERT OR IGNORE INTO reports (hash, code, created_at) VALUES (?, ?, ?)").bind(hash, member.code, nowIso()).run();
+  return json({ ok: true });
+}
+
 async function handleSpeak(request, env, ctx) {
   const db = env.DB;
   const { member, error } = await authMember(request, db);
@@ -846,6 +876,14 @@ async function handleAdminApi(request, env, path) {
     const serverStatus = await db.prepare("SELECT value, updated_at FROM status WHERE name = 'server_key'").first();
     const ttsStatus = await db.prepare("SELECT value, updated_at FROM status WHERE name = 'tts'").first();
     const audioPool = await db.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(hits), 0) AS hits, COALESCE(SUM(LENGTH(pcm)), 0) AS bytes FROM audio").first();
+    const reports = await db
+      .prepare(
+        `SELECT t.hash, t.source, t.target, t.hits, t.edited, COUNT(r.code) AS n, MAX(r.created_at) AS last,
+                GROUP_CONCAT(COALESCE(m.name, r.code), ', ') AS who
+         FROM reports r JOIN translations t ON t.hash = r.hash LEFT JOIN members m ON m.code = r.code
+         GROUP BY r.hash ORDER BY last DESC LIMIT 50`
+      )
+      .all();
     return json({
       ok: true,
       version: VERSION,
@@ -860,6 +898,7 @@ async function handleAdminApi(request, env, path) {
       ttsModels: ttsModels(env),
       audioPool,
       members: members.results,
+      reports: reports.results,
       pool,
       today: todayTotals,
     });
@@ -897,6 +936,7 @@ async function handleAdminApi(request, env, path) {
   if (path === "/admin/api/members/delete") {
     await db.batch([
       db.prepare("DELETE FROM usage WHERE code = ?").bind(code),
+      db.prepare("DELETE FROM reports WHERE code = ?").bind(code),
       db.prepare("DELETE FROM members WHERE code = ?").bind(code),
     ]);
     return json({ ok: true });
@@ -915,11 +955,21 @@ async function handleAdminApi(request, env, path) {
   if (path === "/admin/api/pool/edit") {
     const target = String(body.target || "").trim();
     if (!body.hash || !target) return err("Eksik bilgi");
-    await db.prepare("UPDATE translations SET target = ?, edited = 1 WHERE hash = ?").bind(target, String(body.hash)).run();
+    await db.batch([
+      db.prepare("UPDATE translations SET target = ?, edited = 1 WHERE hash = ?").bind(target, String(body.hash)),
+      db.prepare("DELETE FROM reports WHERE hash = ?").bind(String(body.hash)),
+    ]);
     return json({ ok: true });
   }
   if (path === "/admin/api/pool/delete") {
-    await db.prepare("DELETE FROM translations WHERE hash = ?").bind(String(body.hash || "")).run();
+    await db.batch([
+      db.prepare("DELETE FROM translations WHERE hash = ?").bind(String(body.hash || "")),
+      db.prepare("DELETE FROM reports WHERE hash = ?").bind(String(body.hash || "")),
+    ]);
+    return json({ ok: true });
+  }
+  if (path === "/admin/api/reports/dismiss") {
+    await db.prepare("DELETE FROM reports WHERE hash = ?").bind(String(body.hash || "")).run();
     return json({ ok: true });
   }
 

@@ -21,7 +21,13 @@ class EfexSettings(
 	/** Türkçe dublaj (beta) */
 	var dubEnabled: Boolean = false,
 	/** Dublaj konuşurken oyun sesinin seviyesi, 0..1 */
-	var dubGameVolume: Float = DEFAULT_DUB_GAME_VOLUME
+	var dubGameVolume: Float = DEFAULT_DUB_GAME_VOLUME,
+	/** Açılınca son oynanan PS5'e kendiliğinden bağlan */
+	var autoStart: Boolean = true,
+	/** Altyazının yerini kendisi bulsun */
+	var autoRegion: Boolean = true,
+	/** Otomatik bulma bitti, bölge ayarlandı */
+	var regionLocked: Boolean = false
 )
 {
 	val regionLeft: Float get() = (1f - regionWidth) / 2f
@@ -52,7 +58,10 @@ class EfexSettings(
 				enabled = p.getBoolean("enabled", true),
 				showStatus = p.getBoolean("showStatus", false),
 				dubEnabled = p.getBoolean("dubEnabled", false),
-				dubGameVolume = p.getFloat("dubGameVolume", DEFAULT_DUB_GAME_VOLUME)
+				dubGameVolume = p.getFloat("dubGameVolume", DEFAULT_DUB_GAME_VOLUME),
+				autoStart = p.getBoolean("autoStart", true),
+				autoRegion = p.getBoolean("autoRegion", true),
+				regionLocked = p.getBoolean("regionLocked", false)
 			).also { it.sanitize() }
 		}
 	}
@@ -82,8 +91,15 @@ class EfexSettings(
 			.putBoolean("showStatus", showStatus)
 			.putBoolean("dubEnabled", dubEnabled)
 			.putFloat("dubGameVolume", dubGameVolume)
+			.putBoolean("autoStart", autoStart)
+			.putBoolean("autoRegion", autoRegion)
+			.putBoolean("regionLocked", regionLocked)
 			.apply()
 	}
 
-	fun copy() = EfexSettings(regionTop, regionBottom, regionWidth, subtitleBottom, textSizeSp, backgroundAlpha, enabled, showStatus, dubEnabled, dubGameVolume)
+	fun copy() = EfexSettings(regionTop, regionBottom, regionWidth, subtitleBottom, textSizeSp, backgroundAlpha, enabled, showStatus,
+		dubEnabled, dubGameVolume, autoStart, autoRegion, regionLocked)
+
+	/** Otomatik bulma bölgeyi aramaya devam ediyor mu */
+	val scanning: Boolean get() = autoRegion && !regionLocked
 }
