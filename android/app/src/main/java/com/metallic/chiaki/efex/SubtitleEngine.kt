@@ -233,11 +233,10 @@ class SubtitleEngine(
 	{
 		val w = bmp.width.toFloat()
 		val h = bmp.height.toFloat()
+		// Ortalanmış satırlar (kısa replikler de: "Get in." çevrilsin)
 		val lines = text.textBlocks.flatMap { it.lines }.filter { line ->
 			val box = line.boundingBox ?: return@filter false
-			val cx = box.centerX() / w
-			val words = line.text.trim().split(Regex("\\s+")).count { it.count(Char::isLetter) >= 2 }
-			cx in 0.3f..0.7f && words >= 3 && line.text.count { it.isLetter() } >= 10
+			box.centerX() / w in 0.3f..0.7f && line.text.count { it.isLetter() } >= 2
 		}
 		if(lines.isEmpty())
 			return ""
@@ -255,7 +254,11 @@ class SubtitleEngine(
 		val fy = { y: Float -> area[1] + y / h * (area[3] - area[1]) }
 		val box = floatArrayOf(fx(boxes.minOf { it.left }.toFloat()), fy(boxes.minOf { it.top }.toFloat()),
 			fx(boxes.maxOf { it.right }.toFloat()), fy(boxes.maxOf { it.bottom }.toFloat()))
-		observeCandidate(box, boxes.maxOf { it.height() } / h * (area[3] - area[1]))
+		// Yer bulmak için sadece cümle gibi görünen gruplar sayılır (en az 3 kelime, 10 harf)
+		val groupText = group.joinToString(" ") { it.text }
+		val words = groupText.trim().split(Regex("\\s+")).count { it.count(Char::isLetter) >= 2 }
+		if(words >= 3 && groupText.count { it.isLetter() } >= 10)
+			observeCandidate(box, boxes.maxOf { it.height() } / h * (area[3] - area[1]))
 		return group.sortedBy { it.boundingBox!!.top }.joinToString(" ") { it.text.trim() }.replace(Regex("\\s+"), " ").trim()
 	}
 

@@ -81,6 +81,17 @@ class MainActivity : AppCompatActivity()
 
 	private val supportUrl get() = getString(R.string.support_url)
 	private var connectHostMac: Long? = null
+	/** Efex Sub: açılışta bağlanılacak PS5, güncelleme kontrolü bitince */
+	private var pendingAutoConnect: ConsoleShortcuts.Console? = null
+
+	private fun runPendingAutoConnect()
+	{
+		val last = pendingAutoConnect ?: return
+		pendingAutoConnect = null
+		if(isFinishing || isDestroyed || connectHostMac != null)
+			return
+		connectHostFromIntent(playIntent(this, last.mac, last.name))
+	}
 
 	override fun onCreate(savedInstanceState: Bundle?)
 	{
@@ -159,11 +170,9 @@ class MainActivity : AppCompatActivity()
 		if(savedInstanceState == null)
 		{
 			connectHostFromIntent(intent)
-			// Efex Sub: açılınca son oynanan PS5'e kendiliğinden bağlan (geri sayım iptal edilebilir)
+			// Efex Sub: açılınca son oynanan PS5'e kendiliğinden bağlan (güncelleme sorusundan sonra, iptal edilebilir)
 			if(connectHostMac == null && intent?.action != ACTION_PLAY && com.metallic.chiaki.efex.EfexSettings.load(this).autoStart)
-				ConsoleShortcuts.lastPlayed(this)?.let { last ->
-					connectHostFromIntent(playIntent(this, last.mac, last.name))
-				}
+				pendingAutoConnect = ConsoleShortcuts.lastPlayed(this)
 		}
 		viewModel.psnSignInExpired.observe(this, Observer { expired ->
 			if(expired)
@@ -271,8 +280,8 @@ class MainActivity : AppCompatActivity()
 	override fun onStart()
 	{
 		super.onStart()
-		// Efex Sub: yeni sürüm var mı (açılışta bir kez sorar)
-		com.metallic.chiaki.efex.UpdateChecker.checkAndPrompt(this)
+		// Efex Sub: yeni sürüm var mı (açılışta bir kez sorar); yoksa ya da "Sonra" denince otomatik bağlan
+		com.metallic.chiaki.efex.UpdateChecker.checkAndPrompt(this) { runPendingAutoConnect() }
 		updateSupportPrompt()
 		viewModel.checkNetwork()
 		viewModel.discoveryManager.resume()

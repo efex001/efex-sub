@@ -88,8 +88,11 @@ object UpdateChecker
 		}
 	}
 
-	/** Ekran açılınca çağrılır: yeni sürüm varsa sorar */
-	fun checkAndPrompt(activity: Activity)
+	/**
+	 * Ekran açılınca çağrılır: yeni sürüm varsa sorar.
+	 * [onNoUpdate]: güncelleme yoksa ya da "Sonra" denince (otomatik bağlanma güncelleme sorusunun üstüne açılmasın diye)
+	 */
+	fun checkAndPrompt(activity: Activity, onNoUpdate: (() -> Unit)? = null)
 	{
 		pendingInstall?.let {
 			// Kurulum izni ekranından dönüldü
@@ -101,10 +104,18 @@ object UpdateChecker
 			return
 		}
 		if(askedThisRun)
+		{
+			onNoUpdate?.invoke()
 			return
+		}
 		askedThisRun = true
 		executor.execute {
-			val info = fetchNewer() ?: return@execute
+			val info = fetchNewer()
+			if(info == null)
+			{
+				main.post { onNoUpdate?.invoke() }
+				return@execute
+			}
 			main.post {
 				if(activity.isFinishing || activity.isDestroyed)
 					return@post
@@ -117,7 +128,8 @@ object UpdateChecker
 					.setTitle("Yeni sürüm var")
 					.setMessage(msg)
 					.setPositiveButton("Güncelle") { _, _ -> startUpdate(activity, info) }
-					.setNegativeButton("Sonra", null)
+					.setNegativeButton("Sonra") { _, _ -> onNoUpdate?.invoke() }
+					.setOnCancelListener { onNoUpdate?.invoke() }
 					.show()
 			}
 		}

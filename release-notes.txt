@@ -1,4 +1,5 @@
-Efex Sub 0.7.0
-- YENİ: Açılınca PS5'e kendiliğinden bağlanır (son oynanan PS5). İstemezsen ayarlardan kapatabilirsin.
-- YENİ: Altyazının yerini kendisi bulur; turuncu çerçeveyi ayarlamana gerek kalmaz. "Yeniden bul" ile tekrar aratabilirsin.
+Efex Sub 0.7.1
+- YENİ: Açılınca PS5'e kendiliğinden bağlanır (son oynanan PS5). İstemezsen çıkan pencerede İptal'e bas ya da ayarlardan kapat.
+- YENİ: Altyazının yerini kendisi bulur; turuncu çerçeveyi ayarlamana gerek kalmaz. Başka oyunda "Yeniden bul"a bas.
 - YENİ: Yanlış çeviri gördüysen oyun içi menüden "Bildir"e bas; Efekan düzeltsin.
+- Düzeltme: Yer bulunurken kısa replikler ("Get in." gibi) de çevriliyor; otomatik bağlanma güncelleme sorusunun üstüne açılmıyor.
