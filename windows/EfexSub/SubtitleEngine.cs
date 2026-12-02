@@ -139,7 +139,7 @@ public sealed class SubtitleEngine : IDisposable
 		// Önce arka planı silinmiş görüntüyle oku (daha temiz), bir şey çıkmazsa ham görüntüyle
 		var lines = await ocr.Recognize(bmp, clean: true);
 		var text = scanning ? ScanSubtitle(lines, bmp.Width, bmp.Height, area) : Extract(lines, bmp.Width);
-		if(TextUtil.LetterCount(text) < 4)
+		if(TextUtil.LetterCount(text) < 2)
 		{
 			lines = await ocr.Recognize(bmp);
 			text = scanning ? ScanSubtitle(lines, bmp.Width, bmp.Height, area) : Extract(lines, bmp.Width);
@@ -265,7 +265,9 @@ public sealed class SubtitleEngine : IDisposable
 		raw = SpeakerName.FixName(raw);
 		if(SpeakerName.IsNameOnly(raw))
 			return; // sadece "Lucia:" okundu: yazının kendisi daha belirmedi ya da okunamadı, bekle
-		if(TextUtil.LetterCount(raw) < 4)
+		// Kısa replikler ("Hey.", "Yup.") de çevrilsin: noktalamayla biten 2+ harf yeter
+		bool shortLine = TextUtil.LetterCount(raw) >= 2 && TextUtil.LooksFinished(raw) && TextUtil.Quality(raw) >= 0.9;
+		if(TextUtil.LetterCount(raw) < 4 && !shortLine)
 		{
 			emptyCount++;
 			stableCount = 0;
@@ -303,7 +305,7 @@ public sealed class SubtitleEngine : IDisposable
 		// Tek kelimelik okuma (oyunun "Yanıtla" gibi tuş ipuçları) cümle değilse çevrilmez
 		if(raw.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length < 2 && !TextUtil.LooksFinished(raw))
 			return;
-		bool clean = TextUtil.LetterCount(raw) >= 6 && (TextUtil.Quality(raw) >= 0.97 && TextUtil.LooksFinished(raw)
+		bool clean = TextUtil.LetterCount(raw) >= 2 && (TextUtil.Quality(raw) >= 0.97 && TextUtil.LooksFinished(raw)
 			|| TextUtil.Quality(raw) >= 0.95 && raw.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length >= 3);
 		if(stableCount >= 2 || clean)
 		{
@@ -390,7 +392,7 @@ public sealed class SubtitleEngine : IDisposable
 	void Deliver(string key, List<SpeakerName.Split> parts, string[] trs, VoiceSample sample)
 	{
 		// Çevrilemeyen (okunamamış, olduğu gibi dönen) parçalar gösterilmez
-		var keep = Enumerable.Range(0, parts.Count).Where(i => TextUtil.KeyOf(trs[i]) != TextUtil.KeyOf(parts[i].Line)).ToList();
+		var keep = Enumerable.Range(0, parts.Count).Where(i => TextUtil.KeyOf(trs[i]) != TextUtil.KeyOf(parts[i].Line) || TextUtil.Quality(parts[i].Line) >= 0.95).ToList();
 		var st0 = settings();
 		if(!st0.ShowCrowd)
 			keep = keep.Where(i => !parts[i].Generic).ToList();

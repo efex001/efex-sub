@@ -70,6 +70,9 @@ static class SelfTest
 		Check("küçük harfli genel ad", SpeakerName.Parse(SpeakerName.FixName("worker: Don't even try it.")).Name == "İşçi");
 		var spa = SpeakerName.ParseAll("Worker: Fuck outta my face. In Spanish: Fuck you!");
 		Check("In Spanish ad değil", spa.Count == 1 && spa[0].Name == "İşçi", string.Join("|", spa.Select(p => p.Name)));
+		var wk = SpeakerName.Parse(SpeakerName.FixName("Workers In Spanish: What? You need something?"));
+		Check("iki noktasız kalabalık adı", wk.Name == "İşçiler" && wk.Line == "What? You need something?", $"{wk.Name}|{wk.Line}");
+		Check("dil ibaresi atılır", SpeakerName.Parse("Workers: In Spanish: Crazy bitch.").Line == "Crazy bitch.");
 		Check("sadece ad", SpeakerName.IsNameOnly("Lucia:") && !SpeakerName.IsNameOnly("Lucia: Hi."));
 
 		// Görüntü alanı

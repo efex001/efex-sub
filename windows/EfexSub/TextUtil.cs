@@ -138,6 +138,18 @@ public static class SpeakerName
 
 	public sealed record Split(string Name, string Line, bool Generic);
 
+	static readonly Regex languageTag = new(@"^(?:\(?In (?:Spanish|French|Russian|Portuguese|Chinese|Italian|German|Creole|Japanese|Korean)\)?[:.]?\s*)+", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+	/** "In Spanish: Fuck you!" → "Fuck you!" (oyun yabancı dildeki sözü İngilizce yazıp başına dili ekliyor) */
+	public static string StripLanguage(string line)
+	{
+		var s = languageTag.Replace(line, "").Trim();
+		return s.Length > 0 ? s : line;
+	}
+
+	/** İki noktası okunamamış kalabalık adları ("Workers In Spanish: …", "Locals. Hey") */
+	static readonly HashSet<string> crowdNames = new() { "local", "locals", "worker", "workers", "vagrant", "cop", "cops", "tourists", "bystander" };
+
 	static readonly Regex nextSpeaker = new(@"(?<=[.!?…])\s+(?=[A-Z][\p{L}'.\-]*(?: [A-Z][\p{L}'.\-]*){0,2}\s?:)", RegexOptions.Compiled);
 
 	/** İki kişinin konuştuğu altyazı ("Lucia: My bad. Locals: Hey, kid.") konuşmacılara bölünür */
@@ -221,6 +233,9 @@ public static class SpeakerName
 		var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
 		if(words.Length < 2)
 			return text;
+		var first = words[0].TrimEnd('.', ',', ';').ToLowerInvariant();
+		if(crowdNames.Contains(first) && char.IsUpper(words[1].FirstOrDefault()))
+			return char.ToUpperInvariant(first[0]) + first[1..] + ": " + string.Join(" ", words.Skip(1));
 		List<string> pool;
 		lock(knownNames)
 			pool = knownNames.ToList();
@@ -255,7 +270,7 @@ public static class SpeakerName
 		if(!m.Success)
 			return new Split(null, text, false);
 		var rawName = m.Groups[1].Value.Trim().TrimEnd('.');
-		var line = m.Groups[2].Value.Trim();
+		var line = StripLanguage(m.Groups[2].Value.Trim());
 		var lower = rawName.ToLowerInvariant();
 		if(rawName.Length > 24 || TextUtil.LetterCount(line) < 2 || notNames.Contains(lower))
 			return new Split(null, text, false);
