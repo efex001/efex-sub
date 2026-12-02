@@ -93,6 +93,9 @@ public static class TextUtil
 		// Yazı beliriyor: kısa okuma uzun okumanın başı ile neredeyse aynıysa aynı replik
 		if(shortS.Length >= 8 && Similar(shortS, longS[..shortS.Length]))
 			return true;
+		// Başına bozuk okunmuş bir ad eklenmiş aynı replik ("l uc ia Morning, y'all" ~ "Morning, y'all")
+		if(shortS.Length >= 6 && longS.Length - shortS.Length <= 14 && Similar(shortS, longS[^shortS.Length..]))
+			return true;
 		if(Math.Min(a.Length, b.Length) / (double)longer < 0.5)
 			return false;
 		return 1.0 - Levenshtein(a, b) / (double)longer >= 0.7;

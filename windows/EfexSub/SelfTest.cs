@@ -73,6 +73,7 @@ static class SelfTest
 		var wk = SpeakerName.Parse(SpeakerName.FixName("Workers In Spanish: What? You need something?"));
 		Check("iki noktasız kalabalık adı", wk.Name == "İşçiler" && wk.Line == "What? You need something?", $"{wk.Name}|{wk.Line}");
 		Check("dil ibaresi atılır", SpeakerName.Parse("Workers: In Spanish: Crazy bitch.").Line == "Crazy bitch.");
+		Check("başı bozuk aynı replik", TextUtil.SameLine(TextUtil.KeyOf("Morning, y'all."), TextUtil.KeyOf("I uc ia . Morning, y'all.")) && TextUtil.SameLine(TextUtil.KeyOf("wcgrker ; Not today, man."), TextUtil.KeyOf("Not today, man.")));
 		Check("sadece ad", SpeakerName.IsNameOnly("Lucia:") && !SpeakerName.IsNameOnly("Lucia: Hi."));
 
 		// Görüntü alanı
