@@ -12,7 +12,7 @@ public sealed record RecentLine(string Source, string Target);
 
 public sealed class SubtitleEngine : IDisposable
 {
-	const int IntervalMs = 250;
+	const int IntervalMs = 150;
 	const int RetryMs = 2500;
 	const int NoticeCooldownMs = 60_000;
 	static readonly float[] ScanArea = { 0.04f, 0.45f, 0.96f, 0.99f };
@@ -284,7 +284,8 @@ public sealed class SubtitleEngine : IDisposable
 		// Tek kelimelik okuma (oyunun "Yanıtla" gibi tuş ipuçları) cümle değilse çevrilmez
 		if(raw.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length < 2 && !TextUtil.LooksFinished(raw))
 			return;
-		bool clean = TextUtil.Quality(raw) >= 0.97 && TextUtil.LooksFinished(raw) && TextUtil.LetterCount(raw) >= 6;
+		bool clean = TextUtil.LetterCount(raw) >= 6 && (TextUtil.Quality(raw) >= 0.97 && TextUtil.LooksFinished(raw)
+			|| TextUtil.Quality(raw) >= 0.95 && raw.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length >= 3);
 		if(stableCount >= 2 || clean)
 		{
 			currentKey = key;
@@ -305,7 +306,9 @@ public sealed class SubtitleEngine : IDisposable
 					missing.Add(i);
 		if(missing.Count > 0)
 		{
+			long t0 = Now;
 			var r = await Api.Translate(settings().Code, missing.Select(i => parts[i].Line).ToArray());
+			Log.Write($"Sunucu yanıtı {Now - t0} ms");
 			if(r.Value == null)
 			{
 				Log.Write("Çeviri hatası: " + r.Error);
