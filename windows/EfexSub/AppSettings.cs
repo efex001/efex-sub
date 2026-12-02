@@ -75,9 +75,9 @@ public sealed class AppSettings
 				if(File.Exists(FilePath))
 				{
 					var s = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath)) ?? new AppSettings();
-					if(s.ScanVersion < 1)
+					if(s.ScanVersion < 2)
 					{
-						s.ScanVersion = 1;
+						s.ScanVersion = 2;
 						if(s.AutoRegion)
 							s.RegionLocked = false;
 					}

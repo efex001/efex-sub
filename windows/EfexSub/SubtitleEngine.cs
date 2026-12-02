@@ -33,7 +33,7 @@ public sealed class SubtitleEngine : IDisposable
 	readonly LinkedList<RecentLine> recent = new();
 	readonly List<float[]> candidates = new();
 
-	string currentKey, lastSeenKey, lastSeenText, failedKey;
+	string currentKey, lastSeenKey, lastSeenText, failedKey, lastLoggedText;
 	int stableCount, emptyCount;
 	long retryAt, lastNoticeAt = -NoticeCooldownMs;
 	int intervalMs = IntervalMs;
@@ -106,7 +106,9 @@ public sealed class SubtitleEngine : IDisposable
 		// Sadece oyun penceresi öndeyken oku: başka pencere (tarayıcı, sohbet, ayarlar) oyunun üstündeyse
 		// onun yazısını okuyup çevirmesin, yanlış yere kilitlenmesin
 		var fg = Native.GetForegroundWindow();
-		if(fg != game.Hwnd && !IsOwnWindow(fg))
+		Native.GetWindowThreadProcessId(fg, out uint fgPid);
+		bool gameInFront = fgPid == (uint)game.Pid;
+		if(!gameInFront && !IsOwnWindow(fg))
 		{
 			Status = "Oyun penceresi önde değil (PS Remote Play'e tıkla)";
 			Post(() => overlay.SetTarget(Rectangle.Empty));
@@ -120,7 +122,7 @@ public sealed class SubtitleEngine : IDisposable
 			return 600;
 		}
 		Post(() => overlay.SetTarget(game.Video));
-		if(fg != game.Hwnd)
+		if(!gameInFront)
 			return 600; // Efex Sub'ın kendi penceresi önde: katman görünsün ama okuma yapma
 		var st = settings();
 		if(Paused || ocr == null)
@@ -139,6 +141,12 @@ public sealed class SubtitleEngine : IDisposable
 		intervalMs = (int)(intervalMs * 0.8 + Math.Clamp(ms * 1.5, IntervalMs, 900) * 0.2);
 		var text = scanning ? ScanSubtitle(lines, bmp.Width, bmp.Height, area) : Extract(lines, bmp.Width);
 		Status = scanning ? "Altyazının yeri aranıyor" : "Çalışıyor";
+		if(text != lastLoggedText)
+		{
+			lastLoggedText = text;
+			if(TextUtil.LetterCount(text) >= 4)
+				Log.Write($"Okundu ({ms} ms, {(scanning ? "arama" : $"bölge {area[1]:0.00}-{area[3]:0.00}")}): {text}");
+		}
 		HandleText(text);
 		return intervalMs;
 	}
@@ -201,6 +209,7 @@ public sealed class SubtitleEngine : IDisposable
 	void ObserveLocked(float[] box, float lineHeight)
 	{
 		candidates.Add(box);
+		Log.Write($"Altyazı adayı: {box[0]:0.00},{box[1]:0.00}-{box[2]:0.00},{box[3]:0.00}");
 		while(candidates.Count > 6)
 			candidates.RemoveAt(0);
 		var same = candidates.Where(c => Math.Abs(c[3] - box[3]) < 0.04f).ToList();
@@ -211,10 +220,12 @@ public sealed class SubtitleEngine : IDisposable
 		float bottom = same.Max(c => c[3]);
 		float half = Math.Max(same.Max(c => Math.Max(0.5f - c[0], c[2] - 0.5f)) + 0.06f, 0.32f);
 		st.RegionBottom = Math.Min(bottom + lineHeight * 0.8f + 0.02f, 1f);
-		st.RegionTop = Math.Clamp(Math.Min(top, st.RegionBottom - lineHeight * 2.8f) - 0.03f, 0.3f, st.RegionBottom - 0.08f);
+		// Üstte iki konuşmacılı/iki satırlık altyazıya da yer kalsın
+		st.RegionTop = Math.Clamp(Math.Min(top, st.RegionBottom - lineHeight * 4f) - 0.04f, 0.3f, st.RegionBottom - 0.1f);
 		st.RegionWidth = Math.Clamp(half * 2f, 0.6f, 1f);
 		st.RegionLocked = true;
 		st.Sanitize();
+		Log.Write($"Altyazı yeri kilitlendi: {st.RegionTop:0.00}-{st.RegionBottom:0.00}, genişlik {st.RegionWidth:0.00}");
 		candidates.Clear();
 		Post(() =>
 		{
@@ -330,6 +341,7 @@ public sealed class SubtitleEngine : IDisposable
 
 	void Deliver(string key, string tr, SpeakerName.Split speaker, VoiceSample sample)
 	{
+		Log.Write($"Çevrildi: {speaker.Line} → {tr}");
 		Post(() =>
 		{
 			if(currentKey != key)

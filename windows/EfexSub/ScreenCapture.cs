@@ -8,7 +8,7 @@ using System.Runtime.InteropServices;
 namespace EfexSub;
 
 /** Oyunun göründüğü pencere ve içindeki 16:9 görüntü alanı (ekran pikseli) */
-public sealed record GameTarget(IntPtr Hwnd, string ProcessName, Rectangle Video);
+public sealed record GameTarget(IntPtr Hwnd, int Pid, string ProcessName, Rectangle Video);
 
 public static class ScreenCapture
 {
@@ -17,6 +17,25 @@ public static class ScreenCapture
 
 	public static GameTarget FindGame()
 	{
+		// Önce öndeki pencere: PS Remote Play tam ekranda ana penceresinden farklı bir pencere kullanabilir
+		var fg = Native.GetForegroundWindow();
+		if(fg != IntPtr.Zero)
+		{
+			Native.GetWindowThreadProcessId(fg, out uint fgPid);
+			try
+			{
+				using var p = Process.GetProcessById((int)fgPid);
+				if(processNames.Any(n => n.Equals(p.ProcessName, StringComparison.OrdinalIgnoreCase)) && !Native.IsIconic(fg))
+				{
+					var client = ClientRect(fg);
+					if(client.Width >= 320 && client.Height >= 180)
+						return new GameTarget(fg, (int)fgPid, p.ProcessName, Fit16x9(client));
+				}
+			}
+			catch
+			{
+			}
+		}
 		foreach(var name in processNames)
 		{
 			Process[] list;
@@ -38,7 +57,7 @@ public static class ScreenCapture
 					var client = ClientRect(hwnd);
 					if(client.Width < 320 || client.Height < 180)
 						continue;
-					return new GameTarget(hwnd, name, Fit16x9(client));
+					return new GameTarget(hwnd, p.Id, name, Fit16x9(client));
 				}
 			}
 		}
