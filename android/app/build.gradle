@@ -30,8 +30,8 @@ android {
         applicationId "com.efex.sub"
         minSdk 24
         targetSdk 36
-        versionCode 27
-        versionName "0.8.4"
+        versionCode 28
+        versionName "0.8.5"
         buildConfigField "String", "EFEX_SERVER", "\"https://efex-sub.efekan-ucan.workers.dev\""
         buildConfigField "String", "EFEX_UPDATE_URL", "\"https://github.com/efex001/efex-sub/releases/latest/download/version.json\""
         buildConfigField "String", "EFEX_SOURCE_URL", "\"https://github.com/efex001/efex-sub\""
@@ -163,6 +163,7 @@ tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).all {
 dependencies {
     implementation fileTree(dir: 'libs', include: ['*.jar'])
     implementation "org.jetbrains.kotlin:kotlin-stdlib:$kotlin_version"
+    testImplementation 'junit:junit:4.13.2'
     implementation 'androidx.appcompat:appcompat:1.6.1'
     implementation 'androidx.browser:browser:1.8.0'
     implementation 'androidx.core:core-ktx:1.12.0'

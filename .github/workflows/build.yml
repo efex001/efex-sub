@@ -55,7 +55,7 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleFdroidRelease --stacktrace --no-daemon
+          ./gradlew testFdroidReleaseUnitTest assembleFdroidRelease --stacktrace --no-daemon
 
       - name: Sürüm bilgisi
         id: ver

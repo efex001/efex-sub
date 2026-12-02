@@ -1,5 +1,8 @@
-Efex Sub 0.7.6
-- Windows: PS Remote Play tam ekrandayken altyazılar okunmuyordu; düzeltildi.
-- Windows: Altyazı yeri iki satırlık / iki konuşmacılı altyazılar için daha geniş ayarlanıyor; yer bir kez yeniden aranır.
-- Windows: Sorun kaydına okunan ve çevrilen her replik yazılıyor (hata bulmak için).
-- Windows: "İngilizce metin tanımayı kur" düğmesi okunur hale getirildi.
+Efex Sub 0.8.5
+- Altyazının arkasındaki oyun görüntüsü silinip sadece yazı okunuyor: bozuk okumalar büyük ölçüde bitti.
+- Daha hızlı: temiz okunan replik ilk okumada çevriliyor, ekran daha sık okunuyor, sunucu daha hızlı cevap veriyor.
+- Kısa replikler ("Hey.", "Yup.") de çevriliyor; "In Spanish:" gibi ibareler atılıyor.
+- İki kişinin konuştuğu altyazı ayrı satırlarda çıkıyor; bozuk okunan konuşan adları düzeltiliyor.
+- Uzun replikler kenardan kesilmiyor (okuma alanı genişletildi).
+- Yeni ayar: yoldan geçenlerin (Local, Locals…) altyazısını gizleme.
+- Dublaj (beta): yoldan geçenler sadece Lucia/Jason ile konuşurken seslendiriliyor, sesler artık sabit kalıyor.

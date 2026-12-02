@@ -4,6 +4,7 @@
 package com.metallic.chiaki.efex
 
 import android.content.Context
+import kotlin.math.max
 
 class EfexSettings(
 	/** Okuma bölgesinin üst ve alt kenarı, görüntü yüksekliğinin oranı olarak (0 = üst, 1 = alt) */
@@ -27,7 +28,11 @@ class EfexSettings(
 	/** Altyazının yerini kendisi bulsun */
 	var autoRegion: Boolean = true,
 	/** Otomatik bulma bitti, bölge ayarlandı */
-	var regionLocked: Boolean = false
+	var regionLocked: Boolean = false,
+	/** Yoldan geçenlerin (Local, Locals, Cop…) altyazısı da gösterilsin */
+	var showCrowd: Boolean = true,
+	/** Yoldan geçenler her zaman seslendirilsin (Lucia/Jason ile konuşanlar zaten seslendirilir) */
+	var dubCrowd: Boolean = false
 )
 {
 	val regionLeft: Float get() = (1f - regionWidth) / 2f
@@ -61,8 +66,19 @@ class EfexSettings(
 				dubGameVolume = p.getFloat("dubGameVolume", DEFAULT_DUB_GAME_VOLUME),
 				autoStart = p.getBoolean("autoStart", true),
 				autoRegion = p.getBoolean("autoRegion", true),
-				regionLocked = p.getBoolean("regionLocked", false)
-			).also { it.sanitize() }
+				regionLocked = p.getBoolean("regionLocked", false),
+				showCrowd = p.getBoolean("showCrowd", true),
+				dubCrowd = p.getBoolean("dubCrowd", false)
+			).also {
+				// 0.8.5: GTA 6'da uzun replikler genişti, kenarları kesiliyordu: okuma alanı bir kez genişletilir
+				if(p.getInt("scanVersion", 0) < 3)
+				{
+					if(it.autoRegion)
+						it.regionWidth = max(it.regionWidth, 0.9f)
+					p.edit().putInt("scanVersion", 3).putFloat("regionWidth", it.regionWidth).apply()
+				}
+				it.sanitize()
+			}
 		}
 	}
 
@@ -94,11 +110,13 @@ class EfexSettings(
 			.putBoolean("autoStart", autoStart)
 			.putBoolean("autoRegion", autoRegion)
 			.putBoolean("regionLocked", regionLocked)
+			.putBoolean("showCrowd", showCrowd)
+			.putBoolean("dubCrowd", dubCrowd)
 			.apply()
 	}
 
 	fun copy() = EfexSettings(regionTop, regionBottom, regionWidth, subtitleBottom, textSizeSp, backgroundAlpha, enabled, showStatus,
-		dubEnabled, dubGameVolume, autoStart, autoRegion, regionLocked)
+		dubEnabled, dubGameVolume, autoStart, autoRegion, regionLocked, showCrowd, dubCrowd)
 
 	/** Otomatik bulma bölgeyi aramaya devam ediyor mu */
 	val scanning: Boolean get() = autoRegion && !regionLocked

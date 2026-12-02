@@ -55,7 +55,8 @@ class EfexSettingsForm(
 		val presets = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
 		presets.addView(smallButton("Standart") {
 			set(EfexSettings(enabled = current.enabled, showStatus = current.showStatus, dubEnabled = current.dubEnabled,
-				dubGameVolume = current.dubGameVolume, autoStart = current.autoStart, autoRegion = false))
+				dubGameVolume = current.dubGameVolume, autoStart = current.autoStart, autoRegion = false,
+				showCrowd = current.showCrowd, dubCrowd = current.dubCrowd))
 		})
 		presets.addView(smallButton("Altyazı yukarıda") {
 			set(current.copy().apply { regionTop = 0.55f; regionBottom = 0.85f; subtitleBottom = 0.17f; autoRegion = false })
@@ -64,6 +65,7 @@ class EfexSettingsForm(
 		content.addView(presets)
 
 		addCheck(content, "Türkçe altyazı açık", { current.enabled }) { current.enabled = it }
+		addCheck(content, "Yoldan geçenlerin (Local, Locals…) altyazısını da göster", { current.showCrowd }) { current.showCrowd = it }
 		addCheck(content, "Açılınca PS5'e kendiliğinden bağlan", { current.autoStart }) { current.autoStart = it }
 
 		// ---- Altyazı yerini otomatik bul
@@ -114,6 +116,7 @@ class EfexSettingsForm(
 		content.addView(dubHeader)
 		content.addView(label("Karakterler, orijinal seslerine benzeyen farklı Türkçe seslerle konuşur. Türkçe konuşurken oyunun sesi kısılır.", 12f, dimColor))
 		addCheck(content, "Dublajı aç", { current.dubEnabled }) { current.dubEnabled = it }
+		addCheck(content, "Yoldan geçenleri her zaman seslendir (Lucia/Jason ile konuşanlar zaten seslendirilir)", { current.dubCrowd }) { current.dubCrowd = it }
 		addSlider(content, "Dublaj sırasında oyun sesi", 0, 100, { (current.dubGameVolume * 100).roundToInt() },
 			{ current.dubGameVolume = it / 100f }) { "%$it" }
 		content.addView(label("Altyazıda konuşanın adı varsa (ör. \"Lucia: …\") her karakter hep aynı Türkçe sesle konuşur.", 12f, dimColor))

@@ -40,15 +40,60 @@ class SubtitleEngine(
 	companion object
 	{
 		private const val TAG = "EfexSub"
-		private const val INTERVAL_MS = 350L
+		private const val INTERVAL_MS = 150L
 		private const val MAX_BITMAP_WIDTH = 1280
-		private const val SAME_TEXT_RATIO = 0.82
 		private const val NOTICE_COOLDOWN_MS = 60_000L
 		/** Otomatik bulma sırasında okunan alan */
 		private const val SCAN_LEFT = 0.04f
 		private const val SCAN_TOP = 0.45f
 		private const val SCAN_BOTTOM = 0.99f
 		private const val RETRY_MS = 2500L
+		/** Lucia/Jason bu kadar süre önce konuştuysa karşısındaki kalabalık da seslendirilir (sohbet) */
+		private const val CONVERSATION_MS = 15_000L
+
+		/**
+		 * Altyazı dışını siler: sadece parlak beyaz (yazı) ve parlak renkli (konuşan adı) pikseller siyah, gerisi beyaz.
+		 * Arkadaki oyun görüntüsü yüzünden oluşan çöp harfleri büyük ölçüde keser.
+		 */
+		fun binarize(src: Bitmap, dst: Bitmap)
+		{
+			val w = src.width
+			val h = src.height
+			val row = IntArray(w)
+			for(y in 0 until h)
+			{
+				src.getPixels(row, 0, w, 0, y, w, 1)
+				for(x in 0 until w)
+				{
+					val c = row[x]
+					val r = (c shr 16) and 0xff
+					val g = (c shr 8) and 0xff
+					val b = c and 0xff
+					val mx = maxOf(r, g, b)
+					val mn = minOf(r, g, b)
+					val ink = mn >= 170 || (mx >= 150 && mx - mn >= 70)
+					row[x] = if(ink) 0xff000000.toInt() else 0xffffffff.toInt()
+				}
+				dst.setPixels(row, 0, w, 0, y, w, 1)
+			}
+		}
+
+		/** Okuma sırası: aynı satırdaki parçalar (renkli ad + yazı) soldan sağa, satırlar yukarıdan aşağı */
+		fun readingOrder(lines: List<Text.Line>): List<Text.Line>
+		{
+			val rows = ArrayList<ArrayList<Text.Line>>()
+			for(l in lines.sortedBy { it.boundingBox!!.exactCenterY() })
+			{
+				val b = l.boundingBox!!
+				val row = rows.lastOrNull()
+				if(row != null && kotlin.math.abs(row.map { it.boundingBox!!.exactCenterY() }.average() - b.exactCenterY()) <
+					max(b.height(), row.maxOf { it.boundingBox!!.height() }) * 0.6)
+					row.add(l)
+				else
+					rows.add(arrayListOf(l))
+			}
+			return rows.flatMap { r -> r.sortedBy { it.boundingBox!!.left } }
+		}
 	}
 
 	private val appContext = context.applicationContext
@@ -90,6 +135,8 @@ class SubtitleEngine(
 	/** Zayıf TV'lerde okuma yavaşsa aralık açılır ki görüntü takılmasın (350–900 ms) */
 	@Volatile private var intervalMs = INTERVAL_MS
 	private var bitmap: Bitmap? = null
+	private var cleanBitmap: Bitmap? = null
+	@Volatile private var lastMainSpeakerAt = -CONVERSATION_MS
 
 	// Okuma durumu (sadece ocrExecutor'da değişir)
 	private var lastSeenKey: String? = null
@@ -193,19 +240,44 @@ class SubtitleEngine(
 
 	private fun recognize(bmp: Bitmap, started: Long, scanArea: FloatArray?)
 	{
-		val image = InputImage.fromBitmap(bmp, 0)
-		recognizer.process(image)
+		// Önce arka planı silinmiş görüntüyle oku (daha temiz), bir şey çıkmazsa ham görüntüyle
+		val clean = cleanBitmap?.takeIf { it.width == bmp.width && it.height == bmp.height }
+			?: Bitmap.createBitmap(bmp.width, bmp.height, Bitmap.Config.ARGB_8888).also { cleanBitmap = it }
+		try
+		{
+			binarize(bmp, clean)
+		}
+		catch(e: Exception)
+		{
+			Log.w(TAG, "binarize failed", e)
+			process(bmp, started, scanArea, raw = true)
+			return
+		}
+		process(clean, started, scanArea, raw = false, fallback = bmp)
+	}
+
+	private fun process(image: Bitmap, started: Long, scanArea: FloatArray?, raw: Boolean, fallback: Bitmap? = null)
+	{
+		recognizer.process(InputImage.fromBitmap(image, 0))
 			.addOnSuccessListener(ocrExecutor) { text ->
+				var next = false
 				try
 				{
+					val found = TextUtil.clean(if(scanArea != null) scanSubtitle(text, image, scanArea) else extractSubtitle(text, image.width))
+					if(!raw && fallback != null && TextUtil.letterCount(found) < 2)
+					{
+						next = true
+						process(fallback, started, scanArea, raw = true)
+						return@addOnSuccessListener
+					}
 					val ms = SystemClock.elapsedRealtime() - started
-					intervalMs = (intervalMs * 0.8 + (ms * 1.5).coerceIn(INTERVAL_MS.toDouble(), 900.0) * 0.2).toLong()
-					val found = if(scanArea != null) scanSubtitle(text, bmp, scanArea) else extractSubtitle(text, bmp.width)
+					intervalMs = (intervalMs * 0.8 + (ms * 1.5).coerceIn(INTERVAL_MS.toDouble(), 600.0) * 0.2).toLong()
 					handleText(found, ms)
 				}
 				finally
 				{
-					busy = false
+					if(!next)
+						busy = false
 				}
 			}
 			.addOnFailureListener(ocrExecutor) { e ->
@@ -221,8 +293,8 @@ class SubtitleEngine(
 			val box = line.boundingBox ?: return@filter false
 			val cx = box.centerX().toFloat() / width
 			cx in 0.15f..0.85f && line.text.count { it.isLetter() } >= 2
-		}.sortedBy { it.boundingBox?.top ?: 0 }
-		return lines.joinToString(" ") { it.text.trim() }.replace(Regex("\\s+"), " ").trim()
+		}
+		return readingOrder(lines).joinToString(" ") { it.text.trim() }.replace(Regex("\\s+"), " ").trim()
 	}
 
 	/**
@@ -259,7 +331,7 @@ class SubtitleEngine(
 		val words = groupText.trim().split(Regex("\\s+")).count { it.count(Char::isLetter) >= 2 }
 		if(words >= 3 && groupText.count { it.isLetter() } >= 10)
 			observeCandidate(box, boxes.maxOf { it.height() } / h * (area[3] - area[1]))
-		return group.sortedBy { it.boundingBox!!.top }.joinToString(" ") { it.text.trim() }.replace(Regex("\\s+"), " ").trim()
+		return readingOrder(group).joinToString(" ") { it.text.trim() }.replace(Regex("\\s+"), " ").trim()
 	}
 
 	private fun observeCandidate(box: FloatArray, lineHeight: Float)
@@ -275,10 +347,10 @@ class SubtitleEngine(
 		val top = same.minOf { it[1] }
 		val bottom = same.maxOf { it[3] }
 		val half = max(same.maxOf { maxOf(0.5f - it[0], it[2] - 0.5f) } + 0.06f, 0.32f)
-		// İki satırlık altyazıya yer kalsın
+		// Üstte iki konuşmacılı / iki satırlık altyazıya da yer kalsın, uzun replikler kenardan kesilmesin
 		st.regionBottom = (bottom + lineHeight * 0.8f + 0.02f).coerceAtMost(1f)
-		st.regionTop = (minOf(top, st.regionBottom - lineHeight * 2.8f) - 0.03f).coerceIn(0.3f, st.regionBottom - 0.08f)
-		st.regionWidth = (half * 2f).coerceIn(0.6f, 1f)
+		st.regionTop = (minOf(top, st.regionBottom - lineHeight * 4f) - 0.04f).coerceIn(0.3f, st.regionBottom - 0.1f)
+		st.regionWidth = (half * 2f + 0.2f).coerceIn(0.9f, 1f)
 		st.regionLocked = true
 		st.sanitize()
 		candidates.clear()
@@ -290,12 +362,15 @@ class SubtitleEngine(
 		}
 	}
 
-	private fun keyOf(s: String) = s.lowercase().filter { it.isLetterOrDigit() || it == ' ' }.replace(Regex(" +"), " ").trim()
-
-	private fun handleText(raw: String, ms: Long)
+	private fun handleText(input: String, ms: Long)
 	{
-		val letters = raw.count { it.isLetter() }
-		if(letters < 4)
+		val raw = SpeakerName.fixName(input)
+		if(SpeakerName.isNameOnly(raw))
+			return // sadece "Lucia:" okundu: yazı daha belirmedi ya da okunamadı, bekle
+		val letters = TextUtil.letterCount(raw)
+		// Kısa replikler ("Hey.", "Yup.") de çevrilsin: noktalamayla biten 2+ harf yeter
+		val shortLine = letters >= 2 && TextUtil.looksFinished(raw) && TextUtil.quality(raw) >= 0.9
+		if(letters < 4 && !shortLine)
 		{
 			emptyCount++
 			stableCount = 0
@@ -309,13 +384,15 @@ class SubtitleEngine(
 			return
 		}
 		emptyCount = 0
-		val key = keyOf(raw)
+		val key = TextUtil.keyOf(raw)
 		val prev = lastSeenKey
-		if(prev != null && similar(prev, key))
+		if(prev != null && TextUtil.sameLine(prev, key))
 		{
 			stableCount++
-			// Okumalar arasından en uzun olanı (genelde en eksiksiz) tut
-			if(raw.length > (lastSeenText?.length ?: 0))
+			// Okumalar arasından en temizini (eşitse en uzununu) tut
+			val q = TextUtil.quality(raw)
+			val bestQ = TextUtil.quality(lastSeenText ?: "")
+			if(q > bestQ + 0.01 || (q >= bestQ - 0.01 && raw.length > (lastSeenText?.length ?: 0)))
 				lastSeenText = raw
 		}
 		else
@@ -327,56 +404,97 @@ class SubtitleEngine(
 		debug("OCR ${ms}ms · ${raw.take(80)}")
 
 		val cur = currentKey
-		val waitRetry = failedKey?.let { similar(it, key) } == true && SystemClock.elapsedRealtime() < retryAt
-		if(stableCount >= 2 && !waitRetry && (cur == null || !similar(cur, key)))
+		if(cur != null && TextUtil.sameLine(cur, key))
+			return // bu replik zaten çevrildi/çevriliyor
+		if(failedKey?.let { TextUtil.sameLine(it, key) } == true && SystemClock.elapsedRealtime() < retryAt)
+			return
+		// Tek kelimelik okuma (oyunun "Yanıtla" gibi tuş ipuçları) cümle değilse çevrilmez
+		if(TextUtil.wordCount(raw) < 2 && !TextUtil.looksFinished(raw))
+			return
+		// Temiz okunmuş bir replik beklemeden çevrilir; değilse ikinci okuma beklenir
+		val clean = letters >= 2 && ((TextUtil.quality(raw) >= 0.97 && TextUtil.looksFinished(raw))
+			|| (TextUtil.quality(raw) >= 0.95 && TextUtil.wordCount(raw) >= 3))
+		if(stableCount >= 2 || clean)
 		{
 			currentKey = key
 			val text = lastSeenText ?: raw
 			// Dublaj açıksa konuşanın sesini tam şimdi ölç (İngilizce replik şu an konuşuluyor)
 			val sample = dubbing?.takeIf { it.enabled }?.sampleVoice()
-			// "Lucia: …" → ad ayrı tutulur, sadece replik çevrilir
-			translate(key, SpeakerName.split(text), sample)
+			// "Lucia: …" → ad ayrı tutulur, sadece replik çevrilir; iki konuşmacı ayrı ayrı
+			translate(key, SpeakerName.splitAll(text), sample)
 		}
 	}
 
-	private fun deliver(key: String, tr: String, speaker: SpeakerName.Split, sample: VoiceSample?)
+	private fun deliver(key: String, allParts: List<SpeakerName.Split>, allTrs: List<String>, sample: VoiceSample?)
 	{
+		// Çevrilemeyen (okunamamış, olduğu gibi dönen) parçalar gösterilmez
+		var keep = allParts.indices.filter { TextUtil.keyOf(allTrs[it]) != TextUtil.keyOf(allParts[it].line) || TextUtil.quality(allParts[it].line) >= 0.95 }
+		if(!settings.showCrowd)
+			keep = keep.filter { !allParts[it].generic }
+		if(keep.isEmpty())
+			return
+		val parts = keep.map { allParts[it] }
+		val trs = keep.map { allTrs[it] }
 		main.post {
 			if(currentKey != key)
 				return@post
+			val source = parts.joinToString(" ") { p -> if(p.name == null) p.line else "${p.name}: ${p.line}" }
 			synchronized(recentLines) {
-				if(recentLines.firstOrNull()?.source != speaker.line)
-					recentLines.addFirst(RecentLine(speaker.line, tr))
+				if(recentLines.firstOrNull()?.source != source)
+					recentLines.addFirst(RecentLine(source, trs.joinToString(" ")))
 				while(recentLines.size > 5)
 					recentLines.removeLast()
 			}
 			if(settings.enabled)
-				showSubtitle(withName(speaker.name, tr))
-			dubbing?.speak(tr, sample, speaker.name, speaker.generic)
+				showSubtitle(withNames(parts, trs))
+			// Lucia/Jason az önce konuştuysa karşısındaki (Workers, Locals…) da seslendirilir: o bir sohbettir.
+			// Ana karakter yokken konuşan kalabalık (sokaktaki laf atmalar) sessiz kalır.
+			val now = SystemClock.elapsedRealtime()
+			if(parts.any { it.name != null && !it.generic })
+				lastMainSpeakerAt = now
+			val conversation = now - lastMainSpeakerAt < CONVERSATION_MS
+			val dub = parts.indices.filter { settings.dubCrowd || conversation || !parts[it].generic }
+				.map { DubbingEngine.Line(trs[it], parts[it].name, parts[it].generic) }
+			if(dub.isNotEmpty())
+				dubbing?.speakAll(dub, sample)
 		}
 	}
 
-	/** Konuşanın adı turuncu ve kalın, sonra Türkçe replik */
-	private fun withName(name: String?, tr: String): CharSequence
+	/** Konuşanın adı turuncu ve kalın, sonra Türkçe replik; iki konuşmacı ayrı satırda */
+	private fun withNames(parts: List<SpeakerName.Split>, trs: List<String>): CharSequence
 	{
-		if(name == null)
-			return tr
-		val s = android.text.SpannableString("$name: $tr")
-		val end = name.length + 1
-		s.setSpan(android.text.style.ForegroundColorSpan(android.graphics.Color.parseColor("#FFB020")), 0, end, android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
-		s.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, end, android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
-		return s
+		val sb = android.text.SpannableStringBuilder()
+		for(i in parts.indices)
+		{
+			if(i > 0)
+				sb.append("\n")
+			val name = parts[i].name
+			if(name != null)
+			{
+				val start = sb.length
+				sb.append("$name:")
+				sb.setSpan(android.text.style.ForegroundColorSpan(android.graphics.Color.parseColor("#FFB020")), start, sb.length, android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+				sb.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), start, sb.length, android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+				sb.append(" ")
+			}
+			sb.append(trs[i])
+		}
+		return sb
 	}
 
-	private fun translate(key: String, speaker: SpeakerName.Split, sample: VoiceSample?)
+	private fun translate(key: String, parts: List<SpeakerName.Split>, sample: VoiceSample?)
 	{
-		val lineKey = keyOf(speaker.line)
-		cache.get(lineKey)?.let { tr ->
-			deliver(key, tr, speaker, sample)
+		val results = arrayOfNulls<String>(parts.size)
+		val missing = parts.indices.filter { i ->
+			cache.get(TextUtil.keyOf(parts[i].line))?.also { results[i] = it } == null
+		}
+		if(missing.isEmpty())
+		{
+			deliver(key, parts, results.map { it!! }, sample)
 			return
 		}
 		netExecutor.execute {
-			val r = EfexClient.translate(appContext, listOf(speaker.line))
+			val r = EfexClient.translate(appContext, missing.map { parts[it].line })
 			val result = r.value
 			if(result == null)
 			{
@@ -407,12 +525,15 @@ class SubtitleEngine(
 				}
 				return@execute
 			}
-			val tr = result.translations.firstOrNull()
-			if(tr != null)
+			val trs = result.translations
+			if(trs.size >= missing.size && trs.all { !it.isNullOrBlank() })
 			{
-				cache.put(lineKey, tr)
+				missing.forEachIndexed { j, i ->
+					results[i] = trs[j]
+					cache.put(TextUtil.keyOf(parts[i].line), trs[j]!!)
+				}
 				failedKey = null
-				deliver(key, tr, speaker, sample)
+				deliver(key, parts, results.map { it!! }, sample)
 			}
 			else
 			{
@@ -429,32 +550,6 @@ class SubtitleEngine(
 				}
 			}
 		}
-	}
-
-	private fun similar(a: String, b: String): Boolean
-	{
-		if(a == b) return true
-		val longer = max(a.length, b.length)
-		if(longer == 0) return true
-		if(min(a.length, b.length).toDouble() / longer < SAME_TEXT_RATIO - 0.2) return false
-		return 1.0 - levenshtein(a, b).toDouble() / longer >= SAME_TEXT_RATIO
-	}
-
-	private fun levenshtein(a: String, b: String): Int
-	{
-		var prev = IntArray(b.length + 1) { it }
-		var cur = IntArray(b.length + 1)
-		for(i in 1..a.length)
-		{
-			cur[0] = i
-			for(j in 1..b.length)
-			{
-				val cost = if(a[i - 1] == b[j - 1]) 0 else 1
-				cur[j] = min(min(cur[j - 1] + 1, prev[j] + 1), prev[j - 1] + cost)
-			}
-			val t = prev; prev = cur; cur = t
-		}
-		return prev[b.length]
 	}
 
 	// ---- arayüz (ana iş parçacığı)

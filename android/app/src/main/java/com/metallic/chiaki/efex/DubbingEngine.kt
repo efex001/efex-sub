@@ -101,18 +101,67 @@ class DubbingEngine(context: Context, private val onNotice: (String) -> Unit)
 	}
 
 	/** Çeviri gelince çağrılır */
-	fun speak(turkish: String, sample: VoiceSample?, speaker: String? = null, generic: Boolean = false)
+	fun speak(turkish: String, sample: VoiceSample?, speaker: String? = null, generic: Boolean = false) =
+		speakAll(listOf(Line(turkish, speaker, generic)), sample)
+
+	class Line(val turkish: String, val speaker: String?, val generic: Boolean)
+
+	/** Birden çok konuşmacılı altyazı: replikler sırayla, her biri kendi sesiyle okunur */
+	fun speakAll(lines: List<Line>, sample: VoiceSample?)
 	{
-		if(!enabled || turkish.isBlank())
+		if(!enabled || lines.all { it.turkish.isBlank() })
 			return
-		val (persona, voice) = pickVoice(sample, speaker?.takeIf { !generic })
 		val style = styleFor(sample)
+		val picked = lines.filter { it.turkish.isNotBlank() }
+			.map { it.turkish to pickStable(if(lines.size == 1) sample else null, it.speaker, it.generic) }
 		val gen = generation.incrementAndGet()
 		// Eski replik çok uzun kaldıysa kes, kısa kaldıysa bitmesine izin ver
 		if(remainingMs() > MAX_REMAINING_MS)
 			stopCurrent()
-		executor.execute { play(gen, turkish, voice, persona, style) }
+		val asked = SystemClock.elapsedRealtime()
+		executor.execute {
+			askedAt = asked
+			for((text, voice) in picked)
+			{
+				if(generation.get() != gen)
+					break
+				play(gen, text, voice.second, voice.first, style)
+			}
+		}
 	}
+
+	@Volatile private var askedAt = 0L
+
+	// Ses sabit kalsın: kalabalık adlarına (İşçiler, Yerliler…) bu oturum boyunca hep aynı ses,
+	// adı okunamayan replikte bir önceki konuşanın sesi (dublaj çalarken ölçülen ses kalınlığı güvenilmez)
+	private val crowdVoices = HashMap<String, Pair<String, String>>()
+	private var lastPicked: Pair<String, String>? = null
+
+	@Synchronized
+	private fun pickStable(sample: VoiceSample?, name: String?, generic: Boolean): Pair<String, String>
+	{
+		if(name == null)
+			lastPicked?.let { return it }
+		if(generic && name != null)
+		{
+			val r = crowdVoices.getOrPut(name) {
+				val persona = sample?.takeIf { it.voiced >= 0.25f }?.let { personaFor(it.pitchHz) } ?: crowdPersona(name)
+				val list = VOICES.getValue(persona)
+				val used = crowdVoices.values.filter { it.first == persona }.map { it.second }.toSet()
+				val voice = list.firstOrNull { it !in used } ?: list[Math.floorMod(name.hashCode(), list.size)]
+				persona to voice
+			}
+			lastPicked = r
+			return r
+		}
+		val r = pickVoice(sample, name)
+		lastPicked = r
+		return r
+	}
+
+	/** Ses ölçülemediyse kalabalık adından tahmin: kadın adları kadın sesi, gerisi orta erkek sesi */
+	private fun crowdPersona(name: String) =
+		if(name.lowercase() in setOf("kadın", "kadınlar", "kız", "kızlar", "hemşire")) "woman_mid" else "man_mid"
 
 	fun release()
 	{
@@ -313,6 +362,7 @@ class DubbingEngine(context: Context, private val onNotice: (String) -> Unit)
 						continue
 					if(!started)
 					{
+						Log.i(TAG, "Dublaj sesi başladı: ${SystemClock.elapsedRealtime() - askedAt} ms")
 						setGameGain(gameVolumeWhileSpeaking)
 						t.play()
 						started = true
