@@ -30,6 +30,28 @@ public sealed class OcrService
 	}
 
 	/** Önce İngilizce, yoksa Windows'un dili. Hiçbiri yoksa null. */
+	/** Windows'a İngilizce metin tanıma paketini kurar (yönetici izni ister, birkaç MB) */
+	public static bool InstallEnglish()
+	{
+		try
+		{
+			using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("powershell.exe",
+				"-NoProfile -ExecutionPolicy Bypass -Command \"Add-WindowsCapability -Online -Name 'Language.OCR~~~en-US~0.0.1.0'\"")
+			{
+				UseShellExecute = true,
+				Verb = "runas",
+				WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden,
+			});
+			p?.WaitForExit(5 * 60 * 1000);
+			return p != null && p.ExitCode == 0;
+		}
+		catch(Exception e)
+		{
+			Log.Write("İngilizce OCR kurulamadı: " + e.Message);
+			return false;
+		}
+	}
+
 	public static OcrService Create()
 	{
 		try

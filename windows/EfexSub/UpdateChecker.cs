@@ -65,6 +65,7 @@ public static class UpdateChecker
 		};
 		var bar = new ProgressBar { Dock = DockStyle.Bottom, Height = 22, Maximum = 1000 };
 		var label = new Label { Dock = DockStyle.Fill, Text = $"Efex Sub {info.VersionName} indiriliyor…", TextAlign = ContentAlignment.MiddleCenter, Font = Ui.Font(10f) };
+		progress.HandleCreated += (_, _) => Native.SetWindowDisplayAffinity(progress.Handle, Native.WDA_EXCLUDEFROMCAPTURE);
 		progress.Controls.Add(label);
 		progress.Controls.Add(bar);
 		progress.Show();

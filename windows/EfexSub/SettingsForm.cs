@@ -140,6 +140,20 @@ public sealed class SettingsForm : Form
 		testResult = Ui.Label("", 10f);
 		testResult.Visible = false;
 		Add(testResult);
+		if(TrayApp.Instance?.Ocr is { IsEnglish: false })
+		{
+			Add(Ui.Label("Metin tanıma şu an Windows'un diliyle çalışıyor. İngilizce paketi kurulursa oyun altyazıları daha doğru okunur.", 9.5f, Ui.Accent));
+			var install = Ui.Button("İngilizce metin tanımayı kur");
+			install.Click += async (_, _) =>
+			{
+				install.Enabled = false;
+				install.Text = "Kuruluyor… (Windows izin isteyebilir)";
+				bool ok = await Task.Run(OcrService.InstallEnglish);
+				install.Text = ok ? "Kuruldu ✓ Efex Sub'ı kapatıp yeniden aç" : "Kurulamadı (izin verilmedi ya da internet yok)";
+				install.Enabled = !ok;
+			};
+			Add(install);
+		}
 
 		Add(Ui.Label("Kısayollar: Ctrl+Alt+S altyazı aç/kapat · Ctrl+Alt+D dublaj aç/kapat · Ctrl+Alt+A bu pencere", 9f, Ui.Dim));
 		Add(Ui.Label($"Efex Sub {Api.VersionName} (Windows) · prod. by Efekan Uçan · Momiji/chiaki tabanlı Efex Sub'ın kardeşi · AGPL-3.0", 8.5f, Ui.Dim));

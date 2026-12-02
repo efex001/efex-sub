@@ -47,6 +47,8 @@ public static class Ui
 		f.Icon = AppIcon;
 		f.StartPosition = FormStartPosition.CenterScreen;
 		f.AutoScaleMode = AutoScaleMode.Dpi;
+		// Ayar penceresi oyunun üstündeyken Efex Sub kendi yazısını okuyup çevirmesin
+		f.HandleCreated += (_, _) => Native.SetWindowDisplayAffinity(f.Handle, Native.WDA_EXCLUDEFROMCAPTURE);
 	}
 
 	public static Label Label(string text, float size = 10f, Color? color = null, FontStyle style = FontStyle.Regular) => new()

@@ -1,3 +1,4 @@
-Efex Sub 0.7.2
-- YENİ: Efex Sub artık Windows bilgisayarda da var (PS Remote Play ile). Bilgisayarı TV'ye ya da projeksiyona bağlayıp oynayabilirsin.
-- Açılınca PS5'e kendiliğinden bağlanır, altyazının yerini kendisi bulur, yanlış çeviriyi oyun içi menüden bildirebilirsin.
+Efex Sub 0.7.3
+- Windows: Ayar penceresi oyunun üstündeyken Efex Sub kendi yazısını okuyup çeviriyordu; düzeltildi.
+- Windows: Ayarlara "İngilizce metin tanımayı kur" düğmesi eklendi (Türkçe Windows'larda altyazıyı daha doğru okur).
+- Yan hesap yöntemi: kol PS5'e bağlı kalır, Efex Sub yan hesapla sadece ekranı alır (kılavuza bak).
