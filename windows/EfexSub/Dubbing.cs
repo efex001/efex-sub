@@ -243,17 +243,30 @@ public sealed class DubbingEngine : IDisposable
 
 	public VoiceSample SampleVoice() => Enabled ? analyzer.Analyze() : null;
 
-	public void Speak(string turkish, VoiceSample sample, string speaker, bool generic)
+	public void Speak(string turkish, VoiceSample sample, string speaker, bool generic) =>
+		SpeakAll(new[] { (turkish, speaker, generic) }, sample);
+
+	/** Birden çok konuşmacılı altyazı: replikler sırayla, her biri kendi sesiyle okunur */
+	public void SpeakAll(IList<(string Turkish, string Speaker, bool Generic)> parts, VoiceSample sample)
 	{
-		if(!Enabled || string.IsNullOrWhiteSpace(turkish))
+		if(!Enabled || parts.All(p => string.IsNullOrWhiteSpace(p.Turkish)))
 			return;
-		var (persona, voice) = PickVoice(sample, generic ? null : speaker);
 		var style = StyleFor(sample);
+		var picked = parts.Where(p => !string.IsNullOrWhiteSpace(p.Turkish))
+			.Select(p => (p.Turkish, Voice: PickVoice(parts.Count == 1 ? sample : null, p.Generic ? null : p.Speaker))).ToList();
 		int gen = Interlocked.Increment(ref generation);
 		// Eski replik çok uzun kaldıysa kes
 		if(RemainingMs() > 700)
 			Stop();
-		_ = Task.Run(() => Play(gen, turkish, voice, persona, style));
+		_ = Task.Run(async () =>
+		{
+			foreach(var p in picked)
+			{
+				if(gen != generation)
+					return;
+				await Play(gen, p.Turkish, p.Voice.Item2, p.Voice.Item1, style);
+			}
+		});
 	}
 
 	double RemainingMs()

@@ -51,13 +51,60 @@ public static class TextUtil
 		return prev[b.Length];
 	}
 
+	/** Oyun altyazısında olmayan karakterler (•ÅÜ…) OCR çöpüdür: atılır */
+	public static string Clean(string s)
+	{
+		var sb = new StringBuilder(s.Length);
+		foreach(var ch in s)
+		{
+			if(ch < 128 ? !char.IsControl(ch) : "…—–’‘“”".IndexOf(ch) >= 0)
+				sb.Append(ch);
+			else
+				sb.Append(' ');
+		}
+		return CollapseSpaces(sb.ToString().Replace('’', '\'').Replace('‘', '\'').Replace(" '", " ").Replace(":'", ": "));
+	}
+
+	/** Okumanın temizliği (0..1): harf/boşluk/olağan noktalama oranı, garip karakter arttıkça düşer */
+	public static double Quality(string s)
+	{
+		if(s.Length == 0)
+			return 0;
+		int good = s.Count(ch => char.IsLetter(ch) && ch < 128 || ch == ' ' || ",.!?'-:".IndexOf(ch) >= 0);
+		return good / (double)s.Length;
+	}
+
+	/** Cümle bitmiş gibi mi (. ! ? … ile biter) */
+	public static bool LooksFinished(string s)
+	{
+		s = s.TrimEnd(' ', '"', '\'', ')');
+		return s.Length > 0 && ".!?…".IndexOf(s[^1]) >= 0;
+	}
+
+	/** Aynı replik mi: gürültülü okumalar için daha gevşek (%70) ya da biri ötekinin başı (yazı beliriyorsa) */
+	public static bool SameLine(string a, string b)
+	{
+		if(Similar(a, b))
+			return true;
+		int longer = Math.Max(a.Length, b.Length);
+		if(longer == 0)
+			return true;
+		string shortS = a.Length <= b.Length ? a : b, longS = a.Length <= b.Length ? b : a;
+		// Yazı beliriyor: kısa okuma uzun okumanın başı ile neredeyse aynıysa aynı replik
+		if(shortS.Length >= 8 && Similar(shortS, longS[..shortS.Length]))
+			return true;
+		if(Math.Min(a.Length, b.Length) / (double)longer < 0.5)
+			return false;
+		return 1.0 - Levenshtein(a, b) / (double)longer >= 0.7;
+	}
+
 	public static string CollapseSpaces(string s) => Regex.Replace(s, @"\s+", " ").Trim();
 }
 
 /** Altyazıdaki konuşan adı ("Lucia: Arabaya bin.") */
 public static class SpeakerName
 {
-	static readonly Regex pattern = new(@"^([A-ZÇĞİÖŞÜ][\p{L}'.\-]*(?: [A-Z0-9][\p{L}'.\-]*){0,2})\s?[:;]\s+(.+)$", RegexOptions.Compiled);
+	static readonly Regex pattern = new(@"^([A-ZÇĞİÖŞÜ][\p{L}'.\-]*(?: [A-Z0-9][\p{L}'.\-]*){0,2})\s?[:;]\s*(\S.*)$", RegexOptions.Compiled);
 
 	/** Tek bir kişi olmayan genel adlar: sesleri kilitlenmez, adları Türkçeye çevrilir */
 	static readonly Dictionary<string, string> generic = new()
@@ -71,6 +118,10 @@ public static class SpeakerName
 		["crowd"] = "Kalabalık", ["all"] = "Hepsi", ["both"] = "İkisi", ["voice"] = "Ses", ["unknown"] = "Bilinmeyen",
 		["caller"] = "Arayan", ["operator"] = "Operatör", ["reporter"] = "Muhabir", ["host"] = "Sunucu", ["dj"] = "DJ",
 		["bartender"] = "Barmen", ["waiter"] = "Garson", ["customer"] = "Müşteri", ["shopkeeper"] = "Dükkâncı",
+		["locals"] = "Yerliler", ["local"] = "Yerli", ["workers"] = "İşçiler", ["people"] = "İnsanlar", ["guys"] = "Adamlar",
+		["cops"] = "Polisler", ["everyone"] = "Herkes", ["men"] = "Adamlar", ["women"] = "Kadınlar", ["kids"] = "Çocuklar",
+		["girls"] = "Kızlar", ["boys"] = "Çocuklar", ["friends"] = "Arkadaşlar", ["gang"] = "Çete", ["tourist"] = "Turist",
+		["tourists"] = "Turistler", ["shopper"] = "Müşteri", ["fan"] = "Hayran", ["fans"] = "Hayranlar",
 		["soldier"] = "Asker", ["agent"] = "Ajan", ["fbi agent"] = "FBI ajanı", ["biker"] = "Motorcu", ["hooker"] = "Hayat kadını",
 	};
 
@@ -83,6 +134,25 @@ public static class SpeakerName
 	};
 
 	public sealed record Split(string Name, string Line, bool Generic);
+
+	static readonly Regex nextSpeaker = new(@"(?<=[.!?…])\s+(?=[A-Z][\p{L}'.\-]*(?: [A-Z][\p{L}'.\-]*){0,2}\s?:)", RegexOptions.Compiled);
+
+	/** İki kişinin konuştuğu altyazı ("Lucia: My bad. Locals: Hey, kid.") konuşmacılara bölünür */
+	public static List<Split> ParseAll(string text)
+	{
+		var parts = nextSpeaker.Split(text.Trim()).Where(p => p.Trim().Length > 0).Select(Parse).ToList();
+		// Sadece ilk parça adlıysa ve ikinci adsızsa bölmek yanlıştır: tek replik say
+		if(parts.Count > 1 && parts.Skip(1).Any(p => p.Name == null))
+			return new List<Split> { Parse(text) };
+		return parts;
+	}
+
+	/** Sadece "Lucia:" okunduysa (yazı daha belirmedi) */
+	public static bool IsNameOnly(string text)
+	{
+		var t = text.Trim();
+		return t.EndsWith(':') && t.Count(c => c == ' ') <= 2;
+	}
 
 	public static Split Parse(string text)
 	{

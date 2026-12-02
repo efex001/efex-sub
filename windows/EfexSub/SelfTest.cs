@@ -52,6 +52,17 @@ static class SelfTest
 		Check("genel ad Türkçe", b.Name == "Polis" && b.Generic, $"{b.Name}");
 		var c = SpeakerName.Parse("Listen: we need to go.");
 		Check("ad sanılmayan kelime", c.Name == null);
+		var two = SpeakerName.ParseAll("Lucia: My bad. Locals: Hey, kid, do we know you?");
+		Check("iki konuşmacı", two.Count == 2 && two[0].Name == "Lucia" && two[1].Name == "Yerliler" && two[1].Line.StartsWith("Hey"), string.Join(" | ", two.Select(p => $"{p.Name}:{p.Line}")));
+		var one = SpeakerName.ParseAll("Lucia: Okay. Listen: we go now.");
+		Check("tek konuşmacı bölünmez", one.Count == 1 && one[0].Name == "Lucia");
+		var nosp = SpeakerName.Parse(TextUtil.Clean("Locals:'l'm just trying to enjoy my vacation"));
+		Check("bitişik ad", nosp.Name == "Yerliler", $"{nosp.Name}|{nosp.Line}");
+		Check("çöp karakter temizliği", TextUtil.Clean("enjoy niy vacatioK•ÅÜfryou") == "enjoy niy vacatioK fryou", TextUtil.Clean("enjoy niy vacatioK•ÅÜfryou"));
+		Check("gürültülü aynı replik", TextUtil.SameLine(TextUtil.KeyOf("Locals: I'm just trying to enjoy my vacation, if you don't mind..."), TextUtil.KeyOf("Locals: I'm just trying to enjoy vacationiLyou d.bn't mind...")));
+		Check("beliren replik", TextUtil.SameLine(TextUtil.KeyOf("Lucia: I feel you"), TextUtil.KeyOf("Lucia: I feel you, all good.")));
+		Check("farklı replik ayrılır", !TextUtil.SameLine(TextUtil.KeyOf("Lucia: I feel you, all good."), TextUtil.KeyOf("Locals: Are you kidding me?")));
+		Check("sadece ad", SpeakerName.IsNameOnly("Lucia:") && !SpeakerName.IsNameOnly("Lucia: Hi."));
 
 		// Görüntü alanı
 		var fit = ScreenCapture.Fit16x9(new Rectangle(0, 0, 1920, 1200));
@@ -101,6 +112,26 @@ static class SelfTest
 			Check($"metin tanıma ({ocr.LanguageTag})", text.Contains("car", StringComparison.OrdinalIgnoreCase) && text.Contains("need", StringComparison.OrdinalIgnoreCase), text);
 			var box = lines.FirstOrDefault()?.Box ?? RectangleF.Empty;
 			Check("satır kutusu", box.X > 150 && box.X < 260 && box.Y > 30 && box.Y < 80, box.ToString());
+
+			// Karışık arka plan üstünde renkli ad + beyaz yazı: arka plan silinerek okunmalı
+			using var noisy = new Bitmap(1400, 160, PixelFormat.Format32bppArgb);
+			using(var g = Graphics.FromImage(noisy))
+			{
+				var rnd = new Random(7);
+				for(int i = 0; i < 400; i++)
+				{
+					using var br = new SolidBrush(Color.FromArgb(rnd.Next(20, 150), rnd.Next(20, 150), rnd.Next(20, 150)));
+					g.FillRectangle(br, rnd.Next(1400), rnd.Next(160), rnd.Next(10, 80), rnd.Next(5, 40));
+				}
+				g.TextRenderingHint = TextRenderingHint.AntiAlias;
+				using var f = new Font("Segoe UI", 40, FontStyle.Bold, GraphicsUnit.Pixel);
+				using var pink = new SolidBrush(Color.FromArgb(255, 90, 200));
+				g.DrawString("Lucia:", f, pink, 150, 50);
+				g.DrawString("I feel you, all good.", f, Brushes.White, 290, 50);
+			}
+			var cl = await ocr.Recognize(noisy, clean: true);
+			var ct = TextUtil.Clean(string.Join(" ", cl.Select(l => l.Text)));
+			Check("arka plansız okuma", ct.Contains("Lucia") && ct.Contains("feel you") && ct.Contains("good"), ct);
 		}
 
 		// Sunucu: geçersiz kod reddedilmeli (bağlantı ve uç nokta doğru)

@@ -72,7 +72,11 @@ public sealed class OcrService
 		}
 	}
 
-	public async Task<List<OcrLine>> Recognize(Bitmap bmp)
+	/**
+	 * clean: altyazı dışını sil — sadece parlak beyaz (yazı) ve parlak renkli (konuşan adı) pikseller siyah,
+	 * gerisi beyaz olur. Arkadaki oyun görüntüsü yüzünden oluşan "•ÅÜ" gibi çöp harfleri büyük ölçüde keser.
+	 */
+	public async Task<List<OcrLine>> Recognize(Bitmap bmp, bool clean = false)
 	{
 		// Küçük yazı daha iyi okunsun: dar görüntüler büyütülür
 		Bitmap work = bmp;
@@ -93,6 +97,12 @@ public sealed class OcrService
 					work.Dispose();
 				work = shrunk;
 				scale *= s;
+			}
+			if(clean)
+			{
+				if(ReferenceEquals(work, bmp))
+					work = new Bitmap(bmp);
+				Binarize(work);
 			}
 			using var soft = ToSoftwareBitmap(work);
 			var result = await engine.RecognizeAsync(soft);
@@ -115,6 +125,36 @@ public sealed class OcrService
 		{
 			if(!ReferenceEquals(work, bmp))
 				work.Dispose();
+		}
+	}
+
+	public static void Binarize(Bitmap bmp)
+	{
+		var rect = new Rectangle(0, 0, bmp.Width, bmp.Height);
+		var data = bmp.LockBits(rect, ImageLockMode.ReadWrite, PixelFormat.Format32bppArgb);
+		try
+		{
+			int rowBytes = bmp.Width * 4;
+			var row = new byte[rowBytes];
+			for(int y = 0; y < bmp.Height; y++)
+			{
+				var ptr = data.Scan0 + y * data.Stride;
+				Marshal.Copy(ptr, row, 0, rowBytes);
+				for(int i = 0; i < rowBytes; i += 4)
+				{
+					int b = row[i], g = row[i + 1], r = row[i + 2];
+					int max = Math.Max(r, Math.Max(g, b)), min = Math.Min(r, Math.Min(g, b));
+					bool ink = min >= 170 || (max >= 170 && max - min >= 80);
+					byte v = ink ? (byte)0 : (byte)255;
+					row[i] = row[i + 1] = row[i + 2] = v;
+					row[i + 3] = 255;
+				}
+				Marshal.Copy(row, 0, ptr, rowBytes);
+			}
+		}
+		finally
+		{
+			bmp.UnlockBits(data);
 		}
 	}
 

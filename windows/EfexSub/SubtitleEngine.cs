@@ -12,7 +12,7 @@ public sealed record RecentLine(string Source, string Target);
 
 public sealed class SubtitleEngine : IDisposable
 {
-	const int IntervalMs = 350;
+	const int IntervalMs = 250;
 	const int RetryMs = 2500;
 	const int NoticeCooldownMs = 60_000;
 	static readonly float[] ScanArea = { 0.04f, 0.45f, 0.96f, 0.99f };
@@ -136,10 +136,17 @@ public sealed class SubtitleEngine : IDisposable
 		using var bmp = ScreenCapture.Capture(game.Video, area);
 		if(bmp == null)
 			return 1000;
-		var lines = await ocr.Recognize(bmp);
-		long ms = Now - started;
-		intervalMs = (int)(intervalMs * 0.8 + Math.Clamp(ms * 1.5, IntervalMs, 900) * 0.2);
+		// Önce arka planı silinmiş görüntüyle oku (daha temiz), bir şey çıkmazsa ham görüntüyle
+		var lines = await ocr.Recognize(bmp, clean: true);
 		var text = scanning ? ScanSubtitle(lines, bmp.Width, bmp.Height, area) : Extract(lines, bmp.Width);
+		if(TextUtil.LetterCount(text) < 4)
+		{
+			lines = await ocr.Recognize(bmp);
+			text = scanning ? ScanSubtitle(lines, bmp.Width, bmp.Height, area) : Extract(lines, bmp.Width);
+		}
+		text = TextUtil.Clean(text);
+		long ms = Now - started;
+		intervalMs = (int)(intervalMs * 0.8 + Math.Clamp(ms * 1.5, IntervalMs, 600) * 0.2);
 		Status = scanning ? "Altyazının yeri aranıyor" : "Çalışıyor";
 		if(text != lastLoggedText)
 		{
@@ -236,6 +243,8 @@ public sealed class SubtitleEngine : IDisposable
 
 	void HandleText(string raw)
 	{
+		if(SpeakerName.IsNameOnly(raw))
+			return; // sadece "Lucia:" okundu: yazının kendisi daha belirmedi ya da okunamadı, bekle
 		if(TextUtil.LetterCount(raw) < 4)
 		{
 			emptyCount++;
@@ -250,11 +259,12 @@ public sealed class SubtitleEngine : IDisposable
 		}
 		emptyCount = 0;
 		var key = TextUtil.KeyOf(raw);
-		if(lastSeenKey != null && TextUtil.Similar(lastSeenKey, key))
+		if(lastSeenKey != null && TextUtil.SameLine(lastSeenKey, key))
 		{
 			stableCount++;
-			// Okumalar arasından en uzun olanı (genelde en eksiksiz) tut
-			if(raw.Length > (lastSeenText?.Length ?? 0))
+			// Okumalar arasından en temizini (eşitse en uzununu) tut
+			double q = TextUtil.Quality(raw), bestQ = TextUtil.Quality(lastSeenText ?? "");
+			if(q > bestQ + 0.01 || (q >= bestQ - 0.01 && raw.Length > (lastSeenText?.Length ?? 0)))
 				lastSeenText = raw;
 		}
 		else
@@ -264,71 +274,83 @@ public sealed class SubtitleEngine : IDisposable
 		}
 		lastSeenKey = key;
 
-		bool waitRetry = failedKey != null && TextUtil.Similar(failedKey, key) && Now < retryAt;
-		if(stableCount >= 2 && !waitRetry && (currentKey == null || !TextUtil.Similar(currentKey, key)))
+		if(currentKey != null && TextUtil.SameLine(currentKey, key))
+			return; // bu replik zaten çevrildi/çevriliyor
+		bool waitRetry = failedKey != null && TextUtil.SameLine(failedKey, key) && Now < retryAt;
+		if(waitRetry)
+			return;
+		// Temiz okunmuş, bitmiş bir cümleyi beklemeden çevir; değilse ikinci okumayı bekle
+		bool clean = TextUtil.Quality(raw) >= 0.97 && TextUtil.LooksFinished(raw) && TextUtil.LetterCount(raw) >= 6;
+		if(stableCount >= 2 || clean)
 		{
 			currentKey = key;
 			var text = lastSeenText ?? raw;
 			// Dublaj açıksa konuşanın sesini tam şimdi ölç (İngilizce replik şu an konuşuluyor)
 			var sample = dubbing.SampleVoice();
-			_ = Translate(key, SpeakerName.Parse(text), sample);
+			_ = Translate(key, SpeakerName.ParseAll(text), sample);
 		}
 	}
 
-	async Task Translate(string key, SpeakerName.Split speaker, VoiceSample sample)
+	async Task Translate(string key, List<SpeakerName.Split> parts, VoiceSample sample)
 	{
-		var lineKey = TextUtil.KeyOf(speaker.Line);
-		string cached;
+		var results = new string[parts.Count];
+		var missing = new List<int>();
 		lock(cache)
-			cache.TryGetValue(lineKey, out cached);
-		if(cached != null)
+			for(int i = 0; i < parts.Count; i++)
+				if(!cache.TryGetValue(TextUtil.KeyOf(parts[i].Line), out results[i]))
+					missing.Add(i);
+		if(missing.Count > 0)
 		{
-			Deliver(key, cached, speaker, sample);
-			return;
-		}
-		var r = await Api.Translate(settings().Code, new[] { speaker.Line });
-		if(r.Value == null)
-		{
-			Log.Write("Çeviri hatası: " + r.Error);
-			if(r.Kind == "rejected")
-				Notice("Efex Sub: " + r.Error);
-			else
+			var r = await Api.Translate(settings().Code, missing.Select(i => parts[i].Line).ToArray());
+			if(r.Value == null)
 			{
-				// Anlık ağ kopması: eski replik ekranda yanlış kalmasın, bu replik birazdan yeniden denensin
-				failedKey = key;
-				retryAt = Now + RetryMs;
-				Post(() =>
+				Log.Write("Çeviri hatası: " + r.Error);
+				if(r.Kind == "rejected")
+					Notice("Efex Sub: " + r.Error);
+				else
 				{
-					if(currentKey == key)
+					// Anlık ağ kopması: eski replik ekranda yanlış kalmasın, bu replik birazdan yeniden denensin
+					failedKey = key;
+					retryAt = Now + RetryMs;
+					Post(() =>
 					{
-						currentKey = null;
-						overlay.HideSubtitle();
-					}
-				});
+						if(currentKey == key)
+						{
+							currentKey = null;
+							overlay.HideSubtitle();
+						}
+					});
+				}
+				return;
 			}
-			return;
-		}
-		var tr = r.Value.Translations.FirstOrDefault();
-		if(tr != null)
-		{
-			lock(cache)
+			var trs = r.Value.Translations;
+			if(trs == null || trs.Count < missing.Count || trs.Any(string.IsNullOrWhiteSpace))
 			{
-				if(!cache.ContainsKey(lineKey))
+				Notice(r.Value.Reason == "daily_limit" ? "Bugünkü çeviri hakkın doldu" : r.Value.Message ?? "Çeviri şu an yapılamıyor");
+				return;
+			}
+			for(int j = 0; j < missing.Count; j++)
+			{
+				int i = missing[j];
+				results[i] = trs[j];
+				var lineKey = TextUtil.KeyOf(parts[i].Line);
+				lock(cache)
 				{
-					cache[lineKey] = tr;
-					cacheOrder.AddLast(lineKey);
-					if(cacheOrder.Count > 500)
+					if(!cache.ContainsKey(lineKey))
 					{
-						cache.Remove(cacheOrder.First!.Value);
-						cacheOrder.RemoveFirst();
+						cache[lineKey] = trs[j];
+						cacheOrder.AddLast(lineKey);
+						if(cacheOrder.Count > 500)
+						{
+							cache.Remove(cacheOrder.First!.Value);
+							cacheOrder.RemoveFirst();
+						}
 					}
 				}
 			}
 			failedKey = null;
-			Deliver(key, tr, speaker, sample);
 		}
-		else
-			Notice(r.Value.Reason == "daily_limit" ? "Bugünkü çeviri hakkın doldu" : r.Value.Message ?? "Çeviri şu an yapılamıyor");
+		Deliver(key, parts, results, sample);
 	}
 
 	void Notice(string text)
@@ -339,23 +361,25 @@ public sealed class SubtitleEngine : IDisposable
 		Post(() => overlay.ShowNotice(text));
 	}
 
-	void Deliver(string key, string tr, SpeakerName.Split speaker, VoiceSample sample)
+	void Deliver(string key, List<SpeakerName.Split> parts, string[] trs, VoiceSample sample)
 	{
-		Log.Write($"Çevrildi: {speaker.Line} → {tr}");
+		var source = string.Join(" ", parts.Select(p => p.Name == null ? p.Line : p.Name + ": " + p.Line));
+		var shown = parts.Count == 1 ? trs[0] : string.Join("\n", parts.Select((p, i) => p.Name == null ? trs[i] : p.Name + ": " + trs[i]));
+		Log.Write($"Çevrildi: {source} → {shown.Replace("\n", " | ")}");
 		Post(() =>
 		{
 			if(currentKey != key)
 				return;
 			lock(recent)
 			{
-				if(recent.First?.Value.Source != speaker.Line)
-					recent.AddFirst(new RecentLine(speaker.Line, tr));
+				if(recent.First?.Value.Source != source)
+					recent.AddFirst(new RecentLine(source, shown.Replace("\n", " ")));
 				while(recent.Count > 5)
 					recent.RemoveLast();
 			}
 			if(settings().Enabled)
-				overlay.ShowSubtitle(speaker.Name, tr);
-			dubbing.Speak(tr, sample, speaker.Name, speaker.Generic);
+				overlay.ShowSubtitle(parts.Count == 1 ? parts[0].Name : null, shown);
+			dubbing.SpeakAll(parts.Select((p, i) => (trs[i], p.Name, p.Generic)).ToList(), sample);
 		});
 	}
 
