@@ -1,4 +1,5 @@
-Efex Sub 0.7.4
+Efex Sub 0.7.5
+- Windows: "İngilizce metin tanımayı kur" düğmesi artık her zaman okunuyor, kurulum durumu yanında yazıyor.
 - Windows: Efex Sub artık sadece PS Remote Play penceresi öndeyken okur. Başka bir pencere (tarayıcı, sohbet) açıkken onun yazısını çevirmez, altyazı yeri de yanlış yere kilitlenmez.
 - Windows: Önceki sürümde yanlış yere kilitlenmiş altyazı yeri bir kez sıfırlanır ve yeniden bulunur.
 - Windows: Ayarlarda "İngilizce metin tanımayı kur" düğmesi (Türkçe Windows'larda daha doğru okur).

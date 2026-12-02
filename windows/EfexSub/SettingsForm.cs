@@ -143,16 +143,23 @@ public sealed class SettingsForm : Form
 		if(TrayApp.Instance?.Ocr is { IsEnglish: false })
 		{
 			Add(Ui.Label("Metin tanıma şu an Windows'un diliyle çalışıyor. İngilizce paketi kurulursa oyun altyazıları daha doğru okunur.", 9.5f, Ui.Accent));
-			var install = Ui.Button("İngilizce metin tanımayı kur");
+			// Düğme kapatılmaz (koyu temada kapalı düğmenin yazısı okunmuyordu); durum yanındaki yazıda
+			var install = Ui.Button("İngilizce metin tanımayı kur", primary: true);
+			var installState = Ui.Label("", 9.5f, Ui.Dim);
+			bool installing = false;
 			install.Click += async (_, _) =>
 			{
-				install.Enabled = false;
-				install.Text = "Kuruluyor… (Windows izin isteyebilir)";
+				if(installing)
+					return;
+				installing = true;
+				installState.ForeColor = Ui.Text;
+				installState.Text = "Kuruluyor… Windows \"Evet\" diye sorarsa onayla. Birkaç dakika sürebilir.";
 				bool ok = await Task.Run(OcrService.InstallEnglish);
-				install.Text = ok ? "Kuruldu ✓ Efex Sub'ı kapatıp yeniden aç" : "Kurulamadı (izin verilmedi ya da internet yok)";
-				install.Enabled = !ok;
+				installing = false;
+				installState.ForeColor = ok ? Ui.Good : Ui.Bad;
+				installState.Text = ok ? "Kuruldu ✓ Efex Sub'dan çıkıp yeniden aç." : "Kurulamadı: izin verilmedi ya da internet yok. Tekrar dene.";
 			};
-			Add(install);
+			Add(Ui.Row(install, installState));
 		}
 
 		Add(Ui.Label("Kısayollar: Ctrl+Alt+S altyazı aç/kapat · Ctrl+Alt+D dublaj aç/kapat · Ctrl+Alt+A bu pencere", 9f, Ui.Dim));
