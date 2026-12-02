@@ -255,7 +255,7 @@ public sealed class DubbingEngine : IDisposable
 			return;
 		var style = StyleFor(sample);
 		var picked = parts.Where(p => !string.IsNullOrWhiteSpace(p.Turkish))
-			.Select(p => (p.Turkish, Voice: PickVoice(parts.Count == 1 ? sample : null, p.Generic ? null : p.Speaker))).ToList();
+			.Select(p => (p.Turkish, Voice: PickStable(parts.Count == 1 ? sample : null, p.Speaker, p.Generic))).ToList();
 		int gen = Interlocked.Increment(ref generation);
 		// Eski replik çok uzun kaldıysa kes
 		if(RemainingMs() > 700)
@@ -451,6 +451,47 @@ public sealed class DubbingEngine : IDisposable
 		float avg = float.IsNaN(loudnessAvg) ? s.Db : loudnessAvg;
 		loudnessAvg = avg * 0.9f + s.Db * 0.1f;
 		return s.Db > avg + 6f ? "loud" : s.Db < avg - 8f ? "quiet" : "normal";
+	}
+
+	// Ses sabit kalsın: kalabalık adlarına (İşçiler, Yerliler…) bu oturum boyunca hep aynı ses,
+	// adı okunamayan replikte bir önceki konuşanın sesi kullanılır (dublaj çalarken ölçülen ses kalınlığı güvenilmez)
+	readonly Dictionary<string, (string, string)> crowdVoices = new();
+	(string, string)? lastPicked;
+
+	(string persona, string voice) PickStable(VoiceSample sample, string name, bool generic)
+	{
+		(string, string) r;
+		lock(crowdVoices)
+		{
+			if(name == null && lastPicked != null)
+				return lastPicked.Value;
+			if(generic && name != null)
+			{
+				if(!crowdVoices.TryGetValue(name, out r))
+				{
+					var persona = sample != null && sample.Voiced >= 0.25f ? PersonaFor(sample.PitchHz) : CrowdPersona(name);
+					var list = Voices[persona];
+					// Farklı kalabalıklar farklı sesler alsın
+					var used = crowdVoices.Values.Where(v => v.Item1 == persona).Select(v => v.Item2).ToHashSet();
+					var voice = list.FirstOrDefault(v => !used.Contains(v)) ?? list[(int)((uint)StableHash(name) % (uint)list.Length)];
+					r = (persona, voice);
+					crowdVoices[name] = r;
+				}
+				lastPicked = r;
+				return r;
+			}
+		}
+		r = PickVoice(sample, name);
+		lock(crowdVoices)
+			lastPicked = r;
+		return r;
+	}
+
+	/** Ses ölçülemediyse kalabalık adından tahmin: kadın adları kadın sesi, gerisi orta erkek sesi */
+	static string CrowdPersona(string name)
+	{
+		var n = name.ToLowerInvariant();
+		return n is "kadın" or "kadınlar" or "kız" or "kızlar" or "hemşire" ? "woman_mid" : "man_mid";
 	}
 
 	(string persona, string voice) PickVoice(VoiceSample sample, string name)
