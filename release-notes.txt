@@ -1,4 +1,4 @@
-Efex Sub 0.7.3
-- Windows: Ayar penceresi oyunun üstündeyken Efex Sub kendi yazısını okuyup çeviriyordu; düzeltildi.
-- Windows: Ayarlara "İngilizce metin tanımayı kur" düğmesi eklendi (Türkçe Windows'larda altyazıyı daha doğru okur).
-- Yan hesap yöntemi: kol PS5'e bağlı kalır, Efex Sub yan hesapla sadece ekranı alır (kılavuza bak).
+Efex Sub 0.7.4
+- Windows: Efex Sub artık sadece PS Remote Play penceresi öndeyken okur. Başka bir pencere (tarayıcı, sohbet) açıkken onun yazısını çevirmez, altyazı yeri de yanlış yere kilitlenmez.
+- Windows: Önceki sürümde yanlış yere kilitlenmiş altyazı yeri bir kez sıfırlanır ve yeniden bulunur.
+- Windows: Ayarlarda "İngilizce metin tanımayı kur" düğmesi (Türkçe Windows'larda daha doğru okur).

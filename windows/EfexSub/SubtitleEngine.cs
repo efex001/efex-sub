@@ -103,7 +103,25 @@ public sealed class SubtitleEngine : IDisposable
 			}
 			return 1000;
 		}
+		// Sadece oyun penceresi öndeyken oku: başka pencere (tarayıcı, sohbet, ayarlar) oyunun üstündeyse
+		// onun yazısını okuyup çevirmesin, yanlış yere kilitlenmesin
+		var fg = Native.GetForegroundWindow();
+		if(fg != game.Hwnd && !IsOwnWindow(fg))
+		{
+			Status = "Oyun penceresi önde değil (PS Remote Play'e tıkla)";
+			Post(() => overlay.SetTarget(Rectangle.Empty));
+			if(currentKey != null)
+			{
+				currentKey = null;
+				Post(overlay.HideSubtitle);
+			}
+			stableCount = 0;
+			lastSeenKey = null;
+			return 600;
+		}
 		Post(() => overlay.SetTarget(game.Video));
+		if(fg != game.Hwnd)
+			return 600; // Efex Sub'ın kendi penceresi önde: katman görünsün ama okuma yapma
 		var st = settings();
 		if(Paused || ocr == null)
 		{
@@ -123,6 +141,12 @@ public sealed class SubtitleEngine : IDisposable
 		Status = scanning ? "Altyazının yeri aranıyor" : "Çalışıyor";
 		HandleText(text);
 		return intervalMs;
+	}
+
+	static bool IsOwnWindow(IntPtr hwnd)
+	{
+		Native.GetWindowThreadProcessId(hwnd, out uint pid);
+		return pid == (uint)Environment.ProcessId;
 	}
 
 	/** Bölgedeki, ortaya yakın satırlar yukarıdan aşağı */

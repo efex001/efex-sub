@@ -19,6 +19,8 @@ public sealed class AppSettings
 	public bool AutoRegion { get; set; } = true;
 	/** Otomatik bulma bitti, bölge ayarlandı */
 	public bool RegionLocked { get; set; }
+	/** 0.7.4'ten önce bölge başka pencerenin yazısına kilitlenebiliyordu: bir kez yeniden aranır */
+	public int ScanVersion { get; set; }
 
 	// ---- Türkçe altyazının görünümü
 	/** Türkçe altyazının oyun penceresinin altından uzaklığı (pencere yüksekliğine oranla) */
@@ -29,6 +31,7 @@ public sealed class AppSettings
 
 	// ---- Dublaj (beta)
 	public bool DubEnabled { get; set; }
+
 	public float DubGameVolume { get; set; } = 0.25f;
 	/** Karakter adı → "persona|ses" (her karakter hep aynı sesle konuşsun) */
 	public Dictionary<string, string> Voices { get; set; } = new();
@@ -72,6 +75,12 @@ public sealed class AppSettings
 				if(File.Exists(FilePath))
 				{
 					var s = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath)) ?? new AppSettings();
+					if(s.ScanVersion < 1)
+					{
+						s.ScanVersion = 1;
+						if(s.AutoRegion)
+							s.RegionLocked = false;
+					}
 					s.Sanitize();
 					return s;
 				}
