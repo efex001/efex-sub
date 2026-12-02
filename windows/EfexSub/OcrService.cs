@@ -144,7 +144,7 @@ public sealed class OcrService
 				{
 					int b = row[i], g = row[i + 1], r = row[i + 2];
 					int max = Math.Max(r, Math.Max(g, b)), min = Math.Min(r, Math.Min(g, b));
-					bool ink = min >= 170 || (max >= 170 && max - min >= 80);
+					bool ink = min >= 170 || (max >= 150 && max - min >= 70); // beyaz yazı ya da renkli konuşan adı
 					byte v = ink ? (byte)0 : (byte)255;
 					row[i] = row[i + 1] = row[i + 2] = v;
 					row[i + 3] = 255;

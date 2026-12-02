@@ -64,6 +64,12 @@ static class SelfTest
 		Check("farklı replik ayrılır", !TextUtil.SameLine(TextUtil.KeyOf("Lucia: I feel you, all good."), TextUtil.KeyOf("Locals: Are you kidding me?")));
 		Check("bozuk ad düzeltme", SpeakerName.FixName("ILbcaI: In fact, I want it to be!").StartsWith("Local: In fact"), SpeakerName.FixName("ILbcaI: In fact, I want it to be!"));
 		Check("iyi ad korunur", SpeakerName.FixName("Lucia: Hi there.") == "Lucia: Hi there." && SpeakerName.FixName("Lucas: Hi.") == "Lucas: Hi.", SpeakerName.FixName("Lucas: Hi."));
+		Check("iki noktasız bozuk ad", SpeakerName.FixName("I ucia All good?") == "Lucia: All good?" && SpeakerName.FixName("lncia Yeah, you got it.") == "Lucia: Yeah, you got it.", SpeakerName.FixName("I ucia All good?"));
+		Check("baştaki artık", SpeakerName.FixName("I Well, take it easy.") == "Well, take it easy." && SpeakerName.FixName("-r Real American right here.") == "Real American right here.", SpeakerName.FixName("-r Real American right here."));
+		Check("normal cümle bozulmaz", SpeakerName.FixName("I need a ride.") == "I need a ride." && SpeakerName.FixName("Lucia, come on.") == "Lucia, come on.", SpeakerName.FixName("I need a ride."));
+		Check("küçük harfli genel ad", SpeakerName.Parse(SpeakerName.FixName("worker: Don't even try it.")).Name == "İşçi");
+		var spa = SpeakerName.ParseAll("Worker: Fuck outta my face. In Spanish: Fuck you!");
+		Check("In Spanish ad değil", spa.Count == 1 && spa[0].Name == "İşçi", string.Join("|", spa.Select(p => p.Name)));
 		Check("sadece ad", SpeakerName.IsNameOnly("Lucia:") && !SpeakerName.IsNameOnly("Lucia: Hi."));
 
 		// Görüntü alanı

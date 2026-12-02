@@ -122,6 +122,8 @@ public static class SpeakerName
 		["cops"] = "Polisler", ["everyone"] = "Herkes", ["men"] = "Adamlar", ["women"] = "Kadınlar", ["kids"] = "Çocuklar",
 		["girls"] = "Kızlar", ["boys"] = "Çocuklar", ["friends"] = "Arkadaşlar", ["gang"] = "Çete", ["tourist"] = "Turist",
 		["tourists"] = "Turistler", ["shopper"] = "Müşteri", ["fan"] = "Hayran", ["fans"] = "Hayranlar",
+		["vagrant"] = "Evsiz", ["homeless"] = "Evsiz", ["hobo"] = "Evsiz", ["dealer"] = "Satıcı", ["bouncer"] = "Fedai",
+		["mechanic"] = "Tamirci", ["employee"] = "Çalışan", ["manager"] = "Müdür", ["vendor"] = "Satıcı", ["passenger"] = "Yolcu",
 		["soldier"] = "Asker", ["agent"] = "Ajan", ["fbi agent"] = "FBI ajanı", ["biker"] = "Motorcu", ["hooker"] = "Hayat kadını",
 	};
 
@@ -131,6 +133,7 @@ public static class SpeakerName
 		"listen", "look", "note", "okay", "ok", "yes", "no", "well", "hey", "so", "and", "but",
 		"rule", "tip", "hint", "warning", "objective", "mission", "goal", "reward", "bonus", "time", "step", "now", "remember",
 		"first", "second", "then", "next", "fine", "sure", "right", "wait", "see", "the thing is", "point is",
+		"in spanish", "in french", "in russian", "in portuguese", "in chinese", "translated", "subtitle",
 	};
 
 	public sealed record Split(string Name, string Line, bool Generic);
@@ -155,9 +158,22 @@ public static class SpeakerName
 	 */
 	static readonly Regex properName = new(@"^(?:[A-Z][a-z'\-]+|[A-Z][A-Z'\-]+)(?: (?:[A-Z][a-z'\-]+|[A-Z][A-Z'\-]+|[0-9]+)){0,2}$", RegexOptions.Compiled);
 
+	static readonly Regex leadingJunk = new(@"^(?:[^\p{L}\d$""'(]+|[a-z]{1,2}(?=\s)|I(?=\s+[A-Z]))\s*", RegexOptions.Compiled);
+
 	public static string FixName(string text)
 	{
+		text = text.Trim();
+		// Baştaki okuma artıkları: ". ", "-r ", "t ", adın kalıntısı olan tek "I" ("I Well, take it easy.")
+		for(int i = 0; i < 3; i++)
+		{
+			var m0 = leadingJunk.Match(text);
+			if(!m0.Success || m0.Length == 0 || m0.Length >= text.Length)
+				break;
+			text = text[m0.Length..];
+		}
 		int colon = text.IndexOf(':');
+		if(colon < 0 || colon > 14)
+			return FixNameWithoutColon(text);
 		if(colon < 2 || colon > 14)
 			return text;
 		var head = text[..colon].Trim();
@@ -173,6 +189,9 @@ public static class SpeakerName
 			}
 			return text;
 		}
+		// Küçük harfle okunmuş genel ad ("worker: …")
+		if(generic.ContainsKey(head.ToLowerInvariant()))
+			return char.ToUpperInvariant(head[0]) + head[1..] + ": " + text[(colon + 1)..].TrimStart();
 		var cand = TextUtil.KeyOf(head).Replace(" ", "");
 		if(cand.Length < 3)
 			return text;
@@ -194,6 +213,33 @@ public static class SpeakerName
 		if(best == null)
 			return text;
 		return best + ": " + text[(colon + 1)..].TrimStart('\'', ' ');
+	}
+
+	/** İki nokta okunamamış bozuk ad ("I ucia All good?", "lncia Yeah") */
+	static string FixNameWithoutColon(string text)
+	{
+		var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+		if(words.Length < 2)
+			return text;
+		List<string> pool;
+		lock(knownNames)
+			pool = knownNames.ToList();
+		pool.AddRange(new[] { "Lucia", "Jason" });
+		for(int take = 2; take >= 1; take--)
+		{
+			if(words.Length <= take || !char.IsUpper(words[take].TrimStart('"', '\'', '¿', '¡').FirstOrDefault()))
+				continue;
+			var cand = TextUtil.KeyOf(string.Concat(words.Take(take)));
+			if(cand.Length < 3 || cand.Length > 9)
+				continue;
+			foreach(var n in pool)
+			{
+				var nk = n.ToLowerInvariant().Replace(" ", "");
+				if(nk.Length >= 4 && TextUtil.Levenshtein(cand, nk) <= 2)
+					return n + ": " + string.Join(" ", words.Skip(take));
+			}
+		}
+		return text;
 	}
 
 	/** Sadece "Lucia:" okunduysa (yazı daha belirmedi) */

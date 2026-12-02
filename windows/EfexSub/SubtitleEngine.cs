@@ -171,8 +171,27 @@ public sealed class SubtitleEngine : IDisposable
 		{
 			float cx = (l.Box.X + l.Box.Width / 2) / width;
 			return cx is >= 0.15f and <= 0.85f && TextUtil.LetterCount(l.Text) >= 2;
-		}).OrderBy(l => l.Box.Y);
-		return TextUtil.CollapseSpaces(string.Join(" ", picked.Select(l => l.Text.Trim())));
+		});
+		return TextUtil.CollapseSpaces(string.Join(" ", ReadingOrder(picked).Select(l => l.Text.Trim())));
+	}
+
+	/**
+	 * Okuma sırası: aynı satırdaki parçalar (renkli ad + yazı ayrı okunabilir) soldan sağa, satırlar yukarıdan aşağı.
+	 * Sadece Y'ye göre sıralayınca ad bazen yazının arkasına düşüyordu ("Nah, fuck off. Local:").
+	 */
+	static IEnumerable<OcrLine> ReadingOrder(IEnumerable<OcrLine> lines)
+	{
+		var rows = new List<List<OcrLine>>();
+		foreach(var l in lines.OrderBy(l => l.Box.Y + l.Box.Height / 2))
+		{
+			float cy = l.Box.Y + l.Box.Height / 2;
+			var row = rows.LastOrDefault();
+			if(row != null && Math.Abs(row.Average(r => r.Box.Y + r.Box.Height / 2) - cy) < Math.Max(l.Box.Height, row.Max(r => r.Box.Height)) * 0.6f)
+				row.Add(l);
+			else
+				rows.Add(new List<OcrLine> { l });
+		}
+		return rows.SelectMany(r => r.OrderBy(l => l.Box.X));
 	}
 
 	/**
@@ -204,7 +223,7 @@ public sealed class SubtitleEngine : IDisposable
 		int words = groupText.Split(' ', StringSplitOptions.RemoveEmptyEntries).Count(wd => TextUtil.LetterCount(wd) >= 2);
 		if(words >= 3 && TextUtil.LetterCount(groupText) >= 10)
 			ObserveCandidate(box, group.Max(l => l.Box.Height) / h * (area[3] - area[1]));
-		return TextUtil.CollapseSpaces(string.Join(" ", group.OrderBy(l => l.Box.Top).Select(l => l.Text.Trim())));
+		return TextUtil.CollapseSpaces(string.Join(" ", ReadingOrder(group).Select(l => l.Text.Trim())));
 	}
 
 	void ObserveCandidate(float[] box, float lineHeight)
