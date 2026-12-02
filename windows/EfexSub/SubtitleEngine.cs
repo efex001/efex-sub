@@ -229,7 +229,7 @@ public sealed class SubtitleEngine : IDisposable
 		st.RegionBottom = Math.Min(bottom + lineHeight * 0.8f + 0.02f, 1f);
 		// Üstte iki konuşmacılı/iki satırlık altyazıya da yer kalsın
 		st.RegionTop = Math.Clamp(Math.Min(top, st.RegionBottom - lineHeight * 4f) - 0.04f, 0.3f, st.RegionBottom - 0.1f);
-		st.RegionWidth = Math.Clamp(half * 2f, 0.6f, 1f);
+		st.RegionWidth = Math.Clamp(half * 2f + 0.2f, 0.9f, 1f); // uzun replikler kesilmesin
 		st.RegionLocked = true;
 		st.Sanitize();
 		Log.Write($"Altyazı yeri kilitlendi: {st.RegionTop:0.00}-{st.RegionBottom:0.00}, genişlik {st.RegionWidth:0.00}");
@@ -243,6 +243,7 @@ public sealed class SubtitleEngine : IDisposable
 
 	void HandleText(string raw)
 	{
+		raw = SpeakerName.FixName(raw);
 		if(SpeakerName.IsNameOnly(raw))
 			return; // sadece "Lucia:" okundu: yazının kendisi daha belirmedi ya da okunamadı, bekle
 		if(TextUtil.LetterCount(raw) < 4)
@@ -280,6 +281,9 @@ public sealed class SubtitleEngine : IDisposable
 		if(waitRetry)
 			return;
 		// Temiz okunmuş, bitmiş bir cümleyi beklemeden çevir; değilse ikinci okumayı bekle
+		// Tek kelimelik okuma (oyunun "Yanıtla" gibi tuş ipuçları) cümle değilse çevrilmez
+		if(raw.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length < 2 && !TextUtil.LooksFinished(raw))
+			return;
 		bool clean = TextUtil.Quality(raw) >= 0.97 && TextUtil.LooksFinished(raw) && TextUtil.LetterCount(raw) >= 6;
 		if(stableCount >= 2 || clean)
 		{
@@ -363,6 +367,18 @@ public sealed class SubtitleEngine : IDisposable
 
 	void Deliver(string key, List<SpeakerName.Split> parts, string[] trs, VoiceSample sample)
 	{
+		// Çevrilemeyen (okunamamış, olduğu gibi dönen) parçalar gösterilmez
+		var keep = Enumerable.Range(0, parts.Count).Where(i => TextUtil.KeyOf(trs[i]) != TextUtil.KeyOf(parts[i].Line)).ToList();
+		var st0 = settings();
+		if(!st0.ShowCrowd)
+			keep = keep.Where(i => !parts[i].Generic).ToList();
+		if(keep.Count == 0)
+		{
+			Log.Write($"Gösterilmedi: {string.Join(" ", parts.Select(p => p.Line))}");
+			return;
+		}
+		parts = keep.Select(i => parts[i]).ToList();
+		trs = keep.Select(i => trs[i]).ToArray();
 		var source = string.Join(" ", parts.Select(p => p.Name == null ? p.Line : p.Name + ": " + p.Line));
 		var shown = parts.Count == 1 ? trs[0] : string.Join("\n", parts.Select((p, i) => p.Name == null ? trs[i] : p.Name + ": " + trs[i]));
 		Log.Write($"Çevrildi: {source} → {shown.Replace("\n", " | ")}");
@@ -379,7 +395,9 @@ public sealed class SubtitleEngine : IDisposable
 			}
 			if(settings().Enabled)
 				overlay.ShowSubtitle(parts.Count == 1 ? parts[0].Name : null, shown);
-			dubbing.SpeakAll(parts.Select((p, i) => (trs[i], p.Name, p.Generic)).ToList(), sample);
+			var dub = parts.Select((p, i) => (trs[i], p.Name, p.Generic)).Where(d => settings().DubCrowd || !d.Generic).ToList();
+			if(dub.Count > 0)
+				dubbing.SpeakAll(dub, sample);
 		});
 	}
 

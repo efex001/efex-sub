@@ -28,9 +28,13 @@ public sealed class AppSettings
 	public int TextSize { get; set; } = 26;
 	public float BackgroundAlpha { get; set; } = 0.85f;
 	public bool Enabled { get; set; } = true;
+	/** Yoldan geçenlerin (Local, Locals, Cop…) altyazısı da gösterilsin */
+	public bool ShowCrowd { get; set; } = true;
 
 	// ---- Dublaj (beta)
 	public bool DubEnabled { get; set; }
+	/** Yoldan geçenler (Local, Locals, Cop…) de seslendirilsin: kalabalık sahnede çok konuştukları için kapalı */
+	public bool DubCrowd { get; set; }
 
 	public float DubGameVolume { get; set; } = 0.25f;
 	/** Karakter adı → "persona|ses" (her karakter hep aynı sesle konuşsun) */
@@ -80,6 +84,13 @@ public sealed class AppSettings
 						s.ScanVersion = 2;
 						if(s.AutoRegion)
 							s.RegionLocked = false;
+					}
+					if(s.ScanVersion < 3)
+					{
+						// GTA 6'da uzun replikler genişti, kenarları kesiliyordu
+						s.ScanVersion = 3;
+						if(s.AutoRegion)
+							s.RegionWidth = Math.Max(s.RegionWidth, 0.9f);
 					}
 					s.Sanitize();
 					return s;

@@ -147,6 +147,55 @@ public static class SpeakerName
 		return parts;
 	}
 
+	static readonly List<string> knownNames = new();
+
+	/**
+	 * Bozuk okunan konuşan adını düzeltir ("ILbcaI: In fact" → "Local: In fact"): daha önce görülen bir ada
+	 * ya da bilinen genel adlara 2 harf farkla benziyorsa o ad yazılır.
+	 */
+	static readonly Regex properName = new(@"^(?:[A-Z][a-z'\-]+|[A-Z][A-Z'\-]+)(?: (?:[A-Z][a-z'\-]+|[A-Z][A-Z'\-]+|[0-9]+)){0,2}$", RegexOptions.Compiled);
+
+	public static string FixName(string text)
+	{
+		int colon = text.IndexOf(':');
+		if(colon < 2 || colon > 14)
+			return text;
+		var head = text[..colon].Trim();
+		// Düzgün yazılmış ad ("Lucia", "LUCIA", "Gang Member"): aynen kalır, hatırlanır
+		if(properName.IsMatch(head))
+		{
+			lock(knownNames)
+			{
+				knownNames.Remove(head);
+				knownNames.Insert(0, head);
+				if(knownNames.Count > 30)
+					knownNames.RemoveAt(knownNames.Count - 1);
+			}
+			return text;
+		}
+		var cand = TextUtil.KeyOf(head).Replace(" ", "");
+		if(cand.Length < 3)
+			return text;
+		List<string> pool;
+		lock(knownNames)
+			pool = knownNames.ToList();
+		pool.AddRange(new[] { "Local", "Locals", "Lucia", "Jason" });
+		string best = null;
+		int bestD = int.MaxValue;
+		foreach(var n in pool)
+		{
+			int d = TextUtil.Levenshtein(cand, n.ToLowerInvariant().Replace(" ", ""));
+			if(d < bestD && d <= 3 && d <= n.Length * 0.6)
+			{
+				best = n;
+				bestD = d;
+			}
+		}
+		if(best == null)
+			return text;
+		return best + ": " + text[(colon + 1)..].TrimStart('\'', ' ');
+	}
+
 	/** Sadece "Lucia:" okunduysa (yazı daha belirmedi) */
 	public static bool IsNameOnly(string text)
 	{

@@ -62,6 +62,8 @@ static class SelfTest
 		Check("gürültülü aynı replik", TextUtil.SameLine(TextUtil.KeyOf("Locals: I'm just trying to enjoy my vacation, if you don't mind..."), TextUtil.KeyOf("Locals: I'm just trying to enjoy vacationiLyou d.bn't mind...")));
 		Check("beliren replik", TextUtil.SameLine(TextUtil.KeyOf("Lucia: I feel you"), TextUtil.KeyOf("Lucia: I feel you, all good.")));
 		Check("farklı replik ayrılır", !TextUtil.SameLine(TextUtil.KeyOf("Lucia: I feel you, all good."), TextUtil.KeyOf("Locals: Are you kidding me?")));
+		Check("bozuk ad düzeltme", SpeakerName.FixName("ILbcaI: In fact, I want it to be!").StartsWith("Local: In fact"), SpeakerName.FixName("ILbcaI: In fact, I want it to be!"));
+		Check("iyi ad korunur", SpeakerName.FixName("Lucia: Hi there.") == "Lucia: Hi there." && SpeakerName.FixName("Lucas: Hi.") == "Lucas: Hi.", SpeakerName.FixName("Lucas: Hi."));
 		Check("sadece ad", SpeakerName.IsNameOnly("Lucia:") && !SpeakerName.IsNameOnly("Lucia: Hi."));
 
 		// Görüntü alanı

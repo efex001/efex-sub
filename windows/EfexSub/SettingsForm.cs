@@ -42,6 +42,7 @@ public sealed class SettingsForm : Form
 		Add(Ui.Header("Türkçe altyazı"));
 		Add(Ui.Label("Turuncu çerçeve okunan bölge: oyunun İngilizce altyazısı çerçevenin içinde kalmalı. Ayarlar oyunun üstünde anında görünür.", 9.5f, Ui.Dim));
 		Add(Check("Türkçe altyazı açık", () => current.Enabled, v => current.Enabled = v));
+		Add(Check("Yoldan geçenlerin (Local, Locals…) altyazısını da göster", () => current.ShowCrowd, v => current.ShowCrowd = v));
 
 		autoCheck = Check("Altyazının yerini otomatik bul", () => current.AutoRegion, v =>
 		{
@@ -110,6 +111,7 @@ public sealed class SettingsForm : Form
 		Add(dubHeader);
 		Add(Ui.Label("Karakterler, orijinal seslerine benzeyen Türkçe seslerle konuşur. Konuşurken PS Remote Play'in sesi kısılır.", 9.5f, Ui.Dim));
 		Add(Check("Dublajı aç", () => current.DubEnabled, v => current.DubEnabled = v));
+		Add(Check("Yoldan geçenleri (Local, Locals…) de seslendir", () => current.DubCrowd, v => current.DubCrowd = v));
 		Add(Slider("Dublaj sırasında oyun sesi", 0, 100, () => (int)Math.Round(current.DubGameVolume * 100), v => current.DubGameVolume = v / 100f));
 		voicesInfo = Ui.Label("", 9.5f, Ui.Dim);
 		refreshers.Add(() => voicesInfo.Text = $"Ses verilen karakter: {current.Voices.Count}");
