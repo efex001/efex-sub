@@ -25,7 +25,7 @@
  * IP başına 10 denemede 30 dk kilitlenir.
  */
 
-const VERSION = "0.7.0";
+const VERSION = "0.7.1";
 const MAX_LINES_PER_REQUEST = 8;
 const MAX_LINE_LENGTH = 400;
 
@@ -1219,6 +1219,9 @@ export default {
       if (path === "/" || path === "/api/ping") return json({ ok: true, service: "Efex Sub", version: VERSION });
       if (path === "/indir" || path === "/apk") {
         return Response.redirect(env.APK_URL || "https://github.com/efex001/efex-sub/releases/latest/download/efex-sub.apk", 302);
+      }
+      if (path === "/windows" || path === "/pc") {
+        return Response.redirect("https://github.com/efex001/efex-sub/releases/latest/download/efex-sub-windows.exe", 302);
       }
       if (path === adminBase && request.method === "GET") {
         return new Response(ADMIN_HTML, {

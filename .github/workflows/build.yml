@@ -76,6 +76,7 @@ jobs:
           repo = "${{ github.repository }}"
           info = {"versionCode": code, "versionName": name,
                   "apk": f"https://github.com/{repo}/releases/download/v{name}/efex-sub.apk",
+                  "windows": f"https://github.com/{repo}/releases/download/v{name}/efex-sub-windows.exe",
                   "notes": notes}
           pathlib.Path("out/version.json").write_text(json.dumps(info, ensure_ascii=False, indent=2), encoding="utf-8")
           print(json.dumps(info, ensure_ascii=False, indent=2))
@@ -99,3 +100,57 @@ jobs:
               --title "Efex Sub ${{ steps.ver.outputs.name }}" \
               --notes-file release-notes.txt --latest
           fi
+
+  # Efex Sub (Windows): aynı sürüm numarasıyla derlenir, öz-testten geçer ve aynı sürüme eklenir
+  windows:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Sürüm bilgisi
+        id: ver
+        shell: pwsh
+        run: |
+          $g = Get-Content android/app/build.gradle -Raw
+          $code = [regex]::Match($g, 'versionCode (\d+)').Groups[1].Value
+          $name = [regex]::Match($g, 'versionName "([^"]+)"').Groups[1].Value
+          "code=$code" >> $env:GITHUB_OUTPUT
+          "name=$name" >> $env:GITHUB_OUTPUT
+
+      - name: Derle (tek dosya .exe)
+        shell: pwsh
+        run: |
+          dotnet publish windows/EfexSub/EfexSub.csproj -c Release -warnaserror- `
+            -p:EfexVersion=${{ steps.ver.outputs.name }} -p:EfexVersionCode=${{ steps.ver.outputs.code }} -o out
+          Get-ChildItem out
+
+      - name: Öz-test
+        shell: pwsh
+        working-directory: out
+        run: |
+          $p = Start-Process -FilePath .\EfexSub.exe -ArgumentList '--selftest','selftest.txt' -Wait -PassThru
+          Get-Content selftest.txt
+          if ($p.ExitCode -ne 0) { Write-Error "Öz-test başarısız ($($p.ExitCode))"; exit 1 }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: efex-sub-windows
+          path: |
+            out/EfexSub.exe
+            out/selftest.txt
+            out/selftest-overlay.png
+
+      - name: Sürüme ekle
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          Copy-Item out/EfexSub.exe out/efex-sub-windows.exe
+          gh release upload "v${{ steps.ver.outputs.name }}" out/efex-sub-windows.exe --clobber -R ${{ github.repository }}
+

@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>EfexSub</AssemblyName>
+    <RootNamespace>EfexSub</RootNamespace>
+    <ApplicationIcon>efex.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Product>Efex Sub</Product>
+    <Company>Efekan Uçan</Company>
+    <Copyright>prod. by Efekan Uçan · AGPL-3.0</Copyright>
+    <EfexVersion Condition="'$(EfexVersion)' == ''">0.0.0</EfexVersion>
+    <EfexVersionCode Condition="'$(EfexVersionCode)' == ''">0</EfexVersionCode>
+    <Version>$(EfexVersion)</Version>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <DebugType>none</DebugType>
+    <SatelliteResourceLanguages>tr;en</SatelliteResourceLanguages>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="NAudio" Version="2.2.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AssemblyMetadata Include="EfexVersionCode" Value="$(EfexVersionCode)" />
+    <EmbeddedResource Include="efex.ico" LogicalName="efex.ico" />
+  </ItemGroup>
+
+</Project>

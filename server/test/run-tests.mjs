@@ -107,7 +107,7 @@ const t = async (name, fn) => { calls.length = 0; await fn(); passed++; console.
 
 // ---------------------------------------------------------------- temel
 await t("ping çalışıyor", async () => {
-  assert.equal((await call("/api/ping", { method: "GET" })).data.version, "0.7.0");
+  assert.equal((await call("/api/ping", { method: "GET" })).data.version, "0.7.1");
 });
 
 await t("panel sayfası geliyor ve içindeki JS hatasız", async () => {
@@ -229,6 +229,12 @@ await t("yanlış çeviri bildirimi panelde görünür, düzeltince kalkar", asy
   await admin("reports/dismiss", { hash: again.hash });
   o = await admin("overview");
   assert.equal(o.data.reports.length, 0);
+});
+
+await t("/windows Windows sürümüne yönlendirir", async () => {
+  const res = await worker.fetch(new Request("https://x.test/windows"), env, ctx);
+  assert.equal(res.status, 302);
+  assert.match(res.headers.get("location"), /efex-sub-windows\.exe$/);
 });
 
 await t("bildirim kodsuz yapılamaz", async () => {

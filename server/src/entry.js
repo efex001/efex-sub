@@ -17,6 +17,9 @@ export default {
       if (path === "/indir" || path === "/apk") {
         return Response.redirect(env.APK_URL || "https://github.com/efex001/efex-sub/releases/latest/download/efex-sub.apk", 302);
       }
+      if (path === "/windows" || path === "/pc") {
+        return Response.redirect("https://github.com/efex001/efex-sub/releases/latest/download/efex-sub-windows.exe", 302);
+      }
       if (path === adminBase && request.method === "GET") {
         return new Response(ADMIN_HTML, {
           headers: {

@@ -1,5 +1,3 @@
-Efex Sub 0.7.1
-- YENİ: Açılınca PS5'e kendiliğinden bağlanır (son oynanan PS5). İstemezsen çıkan pencerede İptal'e bas ya da ayarlardan kapat.
-- YENİ: Altyazının yerini kendisi bulur; turuncu çerçeveyi ayarlamana gerek kalmaz. Başka oyunda "Yeniden bul"a bas.
-- YENİ: Yanlış çeviri gördüysen oyun içi menüden "Bildir"e bas; Efekan düzeltsin.
-- Düzeltme: Yer bulunurken kısa replikler ("Get in." gibi) de çevriliyor; otomatik bağlanma güncelleme sorusunun üstüne açılmıyor.
+Efex Sub 0.7.2
+- YENİ: Efex Sub artık Windows bilgisayarda da var (PS Remote Play ile). Bilgisayarı TV'ye ya da projeksiyona bağlayıp oynayabilirsin.
+- Açılınca PS5'e kendiliğinden bağlanır, altyazının yerini kendisi bulur, yanlış çeviriyi oyun içi menüden bildirebilirsin.
