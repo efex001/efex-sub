@@ -111,7 +111,7 @@ public sealed class SettingsForm : Form
 		Add(dubHeader);
 		Add(Ui.Label("Karakterler, orijinal seslerine benzeyen Türkçe seslerle konuşur. Konuşurken PS Remote Play'in sesi kısılır.", 9.5f, Ui.Dim));
 		Add(Check("Dublajı aç", () => current.DubEnabled, v => current.DubEnabled = v));
-		Add(Check("Yoldan geçenleri (Local, Locals…) de seslendir", () => current.DubCrowd, v => current.DubCrowd = v));
+		Add(Check("Yoldan geçenleri her zaman seslendir (Lucia/Jason ile konuşanlar zaten seslendirilir)", () => current.DubCrowd, v => current.DubCrowd = v));
 		Add(Slider("Dublaj sırasında oyun sesi", 0, 100, () => (int)Math.Round(current.DubGameVolume * 100), v => current.DubGameVolume = v / 100f));
 		voicesInfo = Ui.Label("", 9.5f, Ui.Dim);
 		refreshers.Add(() => voicesInfo.Text = $"Ses verilen karakter: {current.Voices.Count}");

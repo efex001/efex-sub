@@ -241,6 +241,8 @@ public sealed class DubbingEngine : IDisposable
 			Stop();
 	}
 
+	long askedAt;
+
 	public VoiceSample SampleVoice() => Enabled ? analyzer.Analyze() : null;
 
 	public void Speak(string turkish, VoiceSample sample, string speaker, bool generic) =>
@@ -258,8 +260,10 @@ public sealed class DubbingEngine : IDisposable
 		// Eski replik çok uzun kaldıysa kes
 		if(RemainingMs() > 700)
 			Stop();
+		long asked = Environment.TickCount64;
 		_ = Task.Run(async () =>
 		{
+			askedAt = asked;
 			foreach(var p in picked)
 			{
 				if(gen != generation)
@@ -328,6 +332,7 @@ public sealed class DubbingEngine : IDisposable
 				pending += even;
 				if(!playing && pending >= 4800)
 				{
+					Log.Write($"Dublaj sesi başladı: {Environment.TickCount64 - askedAt} ms");
 					playing = true;
 					Duck(true);
 					analyzer.Paused = true;

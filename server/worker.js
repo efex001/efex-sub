@@ -25,7 +25,7 @@
  * IP başına 10 denemede 30 dk kilitlenir.
  */
 
-const VERSION = "0.7.2";
+const VERSION = "0.7.3";
 const MAX_LINES_PER_REQUEST = 8;
 const MAX_LINE_LENGTH = 400;
 
@@ -722,12 +722,19 @@ async function* sseAudioChunks(body) {
 }
 
 /** Bir modelle seslendirmeyi başlatır; ilk ses parçası gelene kadar bekler (gelmezse sıradaki model) */
+let ttsPreferred = null;
+
 async function startTts(text, voice, persona, style, env) {
   // Sadece replik: yüksek sesle söylenen replik ünlemle biter ki model tonu oradan alsın
   const prompt = style === "loud" && !/[!?]$/.test(text) ? text.replace(/[.…]+$/, "") + "!" : text;
   const details = [];
   let sawQuota = false;
-  for (const model of ttsModels(env)) {
+  // Son çalışan model önce denenir: olmayan modele her seferinde boşuna gidilmez
+  const models = ttsModels(env);
+  const sig = models.join(",");
+  const pref = ttsPreferred && ttsPreferred.sig === sig ? ttsPreferred.model : null;
+  if (pref) models.sort((a, b) => (a === pref ? -1 : b === pref ? 1 : 0));
+  for (const model of models) {
     let res;
     try {
       res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`, {
@@ -758,6 +765,7 @@ async function startTts(text, voice, persona, style, env) {
       details.push(`${model}: ses gelmedi`);
       continue;
     }
+    ttsPreferred = { sig, model };
     return { model, first: first.value, rest: it };
   }
   const err = new ProviderError(sawQuota ? "quota" : "model");
@@ -791,7 +799,7 @@ async function handleReport(request, env) {
 
 async function handleSpeak(request, env, ctx) {
   const db = env.DB;
-  const { member, error } = await authMember(request, db);
+  const { member, error } = await authMember(request, db, { fast: true });
   if (error) return error;
   let body;
   try {
@@ -808,7 +816,7 @@ async function handleSpeak(request, env, ctx) {
 
   const day = today();
   const hash = await sha256(`${AUDIO_POOL_VERSION}|${voice}|${persona}|${style}|${text}`);
-  const later = (p) => (ctx?.waitUntil ? ctx.waitUntil(p) : p);
+  const later = (p) => (ctx?.waitUntil ? ctx.waitUntil(p.catch((e) => console.error(e))) : p);
   const countUsage = (chars, cached) =>
     db
       .prepare(
@@ -819,7 +827,9 @@ async function handleSpeak(request, env, ctx) {
       .bind(member.code, day, chars, cached ? 1 : 0)
       .run();
 
-  // 1) Ses havuzu: daha önce üretilmiş ses anında gelir
+  // 1) Ses havuzu: daha önce üretilmiş ses anında gelir (günlük kullanım da aynı anda okunur)
+  const usagePromise = getUsage(db, member.code, day);
+  usagePromise.catch(() => {});
   const row = await db.prepare("SELECT pcm, rate FROM audio WHERE hash = ?").bind(hash).first();
   if (row) {
     await later(Promise.all([db.prepare("UPDATE audio SET hits = hits + 1 WHERE hash = ?").bind(hash).run(), countUsage(0, true)]));
@@ -832,14 +842,14 @@ async function handleSpeak(request, env, ctx) {
 
   // 2) Günlük hak (çeviriyle ortak)
   if (!env.GEMINI_KEY) return err("Dublaj için Gemini anahtarı gerekli", 503, { reason: "no_key" });
-  const usage = await getUsage(db, member.code, day);
+  const usage = await usagePromise;
   if (usage.chars + text.length > member.daily_limit) return err("Günlük hak doldu", 429, { reason: "daily_limit" });
 
   // 3) Gemini ile seslendir, gelen parçaları anında TV'ye aktar
   let started;
   try {
     started = await startTts(text, voice, persona, style, env);
-    await setStatus(db, "tts", `ok|${started.model}`);
+    later(setStatus(db, "tts", `ok|${started.model}`));
   } catch (e) {
     await setStatus(db, "tts", `${e.kind || "server"}|gemini|${e.detail || ""}`);
     return err("Dublaj şu an yapılamıyor", 502, { reason: e.kind || "server" });

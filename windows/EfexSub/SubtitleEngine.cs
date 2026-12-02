@@ -15,6 +15,8 @@ public sealed class SubtitleEngine : IDisposable
 	const int IntervalMs = 150;
 	const int RetryMs = 2500;
 	const int NoticeCooldownMs = 60_000;
+	const int ConversationMs = 15_000;
+	long lastMainSpeakerAt = -ConversationMs;
 	static readonly float[] ScanArea = { 0.04f, 0.45f, 0.96f, 0.99f };
 
 	readonly SynchronizationContext ui;
@@ -419,7 +421,12 @@ public sealed class SubtitleEngine : IDisposable
 			}
 			if(settings().Enabled)
 				overlay.ShowSubtitle(parts.Count == 1 ? parts[0].Name : null, shown);
-			var dub = parts.Select((p, i) => (trs[i], p.Name, p.Generic)).Where(d => settings().DubCrowd || !d.Generic).ToList();
+			// Lucia/Jason az önce konuştuysa karşısındaki (Workers, Locals…) da seslendirilir: o bir sohbettir.
+			// Ana karakter yokken konuşan kalabalık (sokaktaki laf atmalar) sessiz kalır.
+			if(parts.Any(p => p.Name != null && !p.Generic))
+				lastMainSpeakerAt = Now;
+			bool conversation = Now - lastMainSpeakerAt < ConversationMs;
+			var dub = parts.Select((p, i) => (trs[i], p.Name, p.Generic)).Where(d => settings().DubCrowd || conversation || !d.Generic).ToList();
 			if(dub.Count > 0)
 				dubbing.SpeakAll(dub, sample);
 		});
