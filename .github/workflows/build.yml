@@ -126,7 +126,7 @@ jobs:
       - name: Derle (tek dosya .exe)
         shell: pwsh
         run: |
-          dotnet publish windows/EfexSub/EfexSub.csproj -c Release -warnaserror- `
+          dotnet publish windows/EfexSub/EfexSub.csproj -c Release `
             -p:EfexVersion=${{ steps.ver.outputs.name }} -p:EfexVersionCode=${{ steps.ver.outputs.code }} -o out
           Get-ChildItem out
 
