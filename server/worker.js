@@ -25,7 +25,7 @@
  * IP başına 10 denemede 30 dk kilitlenir.
  */
 
-const VERSION = "0.7.1";
+const VERSION = "0.7.2";
 const MAX_LINES_PER_REQUEST = 8;
 const MAX_LINE_LENGTH = 400;
 
@@ -436,13 +436,47 @@ async function getMember(db, code) {
 
 
 /** Kodu ve cihazı doğrular; ilk girişte kodu cihaza kilitler. */
-async function authMember(request, db) {
+// ---- Hız: sık kullanılan bilgiler bu sunucu kopyasının belleğinde kısa süre tutulur (her çeviri D1'e gitmesin)
+const MEMBER_TTL_MS = 30_000;
+const memberCache = new Map(); // code -> { member, at }
+const POOL_TTL_MS = 10 * 60_000; // panelde düzeltilen çeviri en geç 10 dk'da her yere yansır
+const poolCache = new Map(); // hash -> { target, at } (en fazla 3000)
+
+function cachedPool(hash) {
+  const hit = poolCache.get(hash);
+  if (!hit) return undefined;
+  if (Date.now() - hit.at > POOL_TTL_MS) {
+    poolCache.delete(hash);
+    return undefined;
+  }
+  return hit.target;
+}
+
+function rememberPool(hash, target) {
+  poolCache.delete(hash);
+  poolCache.set(hash, { target, at: Date.now() });
+  if (poolCache.size > 3000) poolCache.delete(poolCache.keys().next().value);
+}
+
+/** Panelde bir şey değişince (kod kapatma, çeviri düzeltme) bellek boşaltılır */
+export function clearMemoryCaches() {
+  memberCache.clear();
+  poolCache.clear();
+}
+
+async function authMember(request, db, { fast = false } = {}) {
   const ip = clientIp(request);
-  const wait = await lockedFor(db, "code", ip);
-  if (wait) return { error: lockedResponse(wait) };
   const code = (request.headers.get("x-efex-code") || "").toUpperCase().trim();
   const device = (request.headers.get("x-efex-device") || "").trim().slice(0, 100);
-  const member = await getMember(db, code);
+  if (fast && code) {
+    const hit = memberCache.get(code);
+    if (hit && Date.now() - hit.at < MEMBER_TTL_MS && hit.member.active && hit.member.device_id && hit.member.device_id === device) {
+      return { member: hit.member };
+    }
+  }
+  // Kilit ve kod aynı anda sorgulanır (iki ayrı bekleme yerine bir)
+  const [wait, member] = await Promise.all([lockedFor(db, "code", ip), getMember(db, code)]);
+  if (wait) return { error: lockedResponse(wait) };
   if (!member) {
     await recordFail(db, "code", ip);
     return { error: err("Kod geçersiz", 401) };
@@ -456,6 +490,7 @@ async function authMember(request, db) {
     await db.prepare("UPDATE members SET device_id = ? WHERE code = ?").bind(device, member.code).run();
     member.device_id = device;
   }
+  memberCache.set(member.code, { member, at: Date.now() });
   return { member };
 }
 
@@ -478,9 +513,11 @@ async function handleLogin(request, env) {
   });
 }
 
-async function handleTranslate(request, env) {
+async function handleTranslate(request, env, ctx) {
   const db = env.DB;
-  const { member, error } = await authMember(request, db);
+  // Yazmalar (sayaç, havuz, durum) cevap gönderildikten sonra yapılır: oyuncu beklemez
+  const later = (p) => (ctx?.waitUntil ? ctx.waitUntil(p.catch((e) => console.error(e))) : p);
+  const { member, error } = await authMember(request, db, { fast: true });
   if (error) return error;
 
   let body;
@@ -501,17 +538,33 @@ async function handleTranslate(request, env) {
   const fromCache = new Array(lines.length).fill(false);
   const missing = [];
 
-  // 1) Ortak havuz
+  // 1) Ortak havuz: önce bellek, kalanlar ve günlük kullanım D1'den hep birlikte
+  const lookup = [];
   for (let i = 0; i < lines.length; i++) {
-    const row = await db.prepare("SELECT target FROM translations WHERE hash = ?").bind(hashes[i]).first();
-    // Havuza daha önce bozuk girmiş çeviri silinir ve yeniden çevrilir
-    if (row && looksBroken(lines[i], row.target)) {
-      await db.prepare("DELETE FROM translations WHERE hash = ?").bind(hashes[i]).run();
-      missing.push(i);
-    } else if (row) {
-      results[i] = row.target;
+    const mem = cachedPool(hashes[i]);
+    if (mem !== undefined) {
+      results[i] = mem;
       fromCache[i] = true;
-    } else missing.push(i);
+    } else lookup.push(i);
+  }
+  let usagePromise = null;
+  if (lookup.length) {
+    usagePromise = getUsage(db, member.code, day);
+    usagePromise.catch(() => {});
+    const rows = await Promise.all(lookup.map((i) => db.prepare("SELECT target FROM translations WHERE hash = ?").bind(hashes[i]).first()));
+    for (let k = 0; k < lookup.length; k++) {
+      const i = lookup[k];
+      const row = rows[k];
+      // Havuza daha önce bozuk girmiş çeviri silinir ve yeniden çevrilir
+      if (row && looksBroken(lines[i], row.target)) {
+        await db.prepare("DELETE FROM translations WHERE hash = ?").bind(hashes[i]).run();
+        missing.push(i);
+      } else if (row) {
+        results[i] = row.target;
+        fromCache[i] = true;
+        rememberPool(hashes[i], row.target);
+      } else missing.push(i);
+    }
   }
 
   // Aynı istekte tekrar eden satırları bir kez çevir
@@ -533,13 +586,13 @@ async function handleTranslate(request, env) {
     if (!serverKeyAvailable(env)) {
       reason = "no_key";
     } else {
-      const usage = await getUsage(db, member.code, day);
+      const usage = await (usagePromise || getUsage(db, member.code, day));
       if (usage.chars + newChars > member.daily_limit) {
         reason = "daily_limit";
       } else {
         try {
           translated = await translateWithServerKey(toTranslate, env);
-          await setStatus(db, "server_key", `ok|${translated.provider}`);
+          later(setStatus(db, "server_key", `ok|${translated.provider}`));
         } catch (e) {
           reason = e.kind || "server";
           await setStatus(db, "server_key", `${reason}|${serverProvider(env)}|${e.detail || ""}`);
@@ -548,13 +601,14 @@ async function handleTranslate(request, env) {
     }
 
     if (translated) {
-      await db.batch(
+      uniqueMissing.forEach((i, k) => rememberPool(hashes[i], translated.out[k]));
+      later(db.batch(
         uniqueMissing.map((i, k) =>
           db
             .prepare("INSERT OR IGNORE INTO translations (hash, source, target, provider, created_at) VALUES (?, ?, ?, ?, ?)")
             .bind(hashes[i], lines[i], translated.out[k], translated.provider, nowIso())
         )
-      );
+      ));
       for (const i of missing) results[i] = translated.out[slot.get(hashes[i])];
       reason = null;
     }
@@ -578,7 +632,7 @@ async function handleTranslate(request, env) {
       .bind(member.code, day, translated ? newChars : 0, lines.length, cachedCount, 0, deviceLines)
   );
   stmts.push(db.prepare("UPDATE members SET last_seen = ? WHERE code = ?").bind(nowIso(), member.code));
-  await db.batch(stmts);
+  await later(db.batch(stmts));
 
   const response = { ok: true, translations: results, cached: fromCache };
   if (deviceLines > 0) {
@@ -841,6 +895,7 @@ function isAdmin(request, env) {
 }
 
 async function handleAdminApi(request, env, path) {
+  clearMemoryCaches();
   const ip = clientIp(request);
   const wait = await lockedFor(env.DB, "admin", ip);
   if (wait) return lockedResponse(wait);
@@ -1239,7 +1294,7 @@ export default {
       }
       if (path.startsWith(adminBase + "/api/")) return await handleAdminApi(request, env, "/admin/api/" + path.slice(adminBase.length + 5));
       if (path === "/api/login" && request.method === "POST") return await handleLogin(request, env);
-      if (path === "/api/translate" && request.method === "POST") return await handleTranslate(request, env);
+      if (path === "/api/translate" && request.method === "POST") return await handleTranslate(request, env, ctx);
       if (path === "/api/speak" && request.method === "POST") return await handleSpeak(request, env, ctx);
       if (path === "/api/report" && request.method === "POST") return await handleReport(request, env);
       return err("Bulunamadı", 404);

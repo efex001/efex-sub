@@ -1,7 +1,7 @@
 // Efex Sub sunucusu için yerel testler: D1'i node:sqlite ile, Gemini'yi sahte fetch ile taklit eder.
 import { DatabaseSync } from "node:sqlite";
 import assert from "node:assert/strict";
-import worker from "../worker.js";
+import worker, { clearMemoryCaches } from "../worker.js";
 
 // ---- D1 taklidi
 function makeD1() {
@@ -107,7 +107,7 @@ const t = async (name, fn) => { calls.length = 0; await fn(); passed++; console.
 
 // ---------------------------------------------------------------- temel
 await t("ping çalışıyor", async () => {
-  assert.equal((await call("/api/ping", { method: "GET" })).data.version, "0.7.1");
+  assert.equal((await call("/api/ping", { method: "GET" })).data.version, "0.7.2");
 });
 
 await t("panel sayfası geliyor ve içindeki JS hatasız", async () => {
@@ -202,6 +202,7 @@ await t("havuzdaki eski bozuk çeviri silinip yeniden çevrilir", async () => {
   const src = "Where did you park the boat?";
   await member("/api/translate", { lines: [src] }, code);
   await env.DB.prepare("UPDATE translations SET target = ? WHERE source = ?").bind("Tekneyi nereye parktunnnnnnnnnnnn", src).run();
+  clearMemoryCaches(); // veritabanı elle değişti (gerçekte panelden değişir, panel belleği boşaltır)
   const r = await member("/api/translate", { lines: [src] }, code);
   assert.doesNotMatch(r.data.translations[0], /nnnnn/);
   assert.equal(r.data.cached[0], false);

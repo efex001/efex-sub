@@ -36,7 +36,7 @@ export default {
       }
       if (path.startsWith(adminBase + "/api/")) return await handleAdminApi(request, env, "/admin/api/" + path.slice(adminBase.length + 5));
       if (path === "/api/login" && request.method === "POST") return await handleLogin(request, env);
-      if (path === "/api/translate" && request.method === "POST") return await handleTranslate(request, env);
+      if (path === "/api/translate" && request.method === "POST") return await handleTranslate(request, env, ctx);
       if (path === "/api/speak" && request.method === "POST") return await handleSpeak(request, env, ctx);
       if (path === "/api/report" && request.method === "POST") return await handleReport(request, env);
       return err("Bulunamadı", 404);
