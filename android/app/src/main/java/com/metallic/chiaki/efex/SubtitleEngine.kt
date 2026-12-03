@@ -55,27 +55,28 @@ class SubtitleEngine(
 		 * Altyazı dışını siler: sadece parlak beyaz (yazı) ve parlak renkli (konuşan adı) pikseller siyah, gerisi beyaz.
 		 * Arkadaki oyun görüntüsü yüzünden oluşan çöp harfleri büyük ölçüde keser.
 		 */
+		private var pixels = IntArray(0)
+
 		fun binarize(src: Bitmap, dst: Bitmap)
 		{
 			val w = src.width
 			val h = src.height
-			val row = IntArray(w)
-			for(y in 0 until h)
+			if(pixels.size < w * h)
+				pixels = IntArray(w * h)
+			val px = pixels
+			// Tek seferde okuyup yazmak satır satırdan çok daha hızlı (zayıf TV işlemcileri için)
+			src.getPixels(px, 0, w, 0, 0, w, h)
+			for(i in 0 until w * h)
 			{
-				src.getPixels(row, 0, w, 0, y, w, 1)
-				for(x in 0 until w)
-				{
-					val c = row[x]
-					val r = (c shr 16) and 0xff
-					val g = (c shr 8) and 0xff
-					val b = c and 0xff
-					val mx = maxOf(r, g, b)
-					val mn = minOf(r, g, b)
-					val ink = mn >= 170 || (mx >= 150 && mx - mn >= 70)
-					row[x] = if(ink) 0xff000000.toInt() else 0xffffffff.toInt()
-				}
-				dst.setPixels(row, 0, w, 0, y, w, 1)
+				val c = px[i]
+				val r = (c shr 16) and 0xff
+				val g = (c shr 8) and 0xff
+				val b = c and 0xff
+				val mx = if(r > g) (if(r > b) r else b) else (if(g > b) g else b)
+				val mn = if(r < g) (if(r < b) r else b) else (if(g < b) g else b)
+				px[i] = if(mn >= 170 || (mx >= 150 && mx - mn >= 70)) -0x1000000 else -0x1
 			}
+			dst.setPixels(px, 0, w, 0, 0, w, h)
 		}
 
 		/** Okuma sırası: aynı satırdaki parçalar (renkli ad + yazı) soldan sağa, satırlar yukarıdan aşağı */
@@ -101,7 +102,8 @@ class SubtitleEngine(
 	private val copyThread = HandlerThread("EfexSubCopy").apply { start() }
 	private val copyHandler = Handler(copyThread.looper)
 	private val ocrExecutor = Executors.newSingleThreadExecutor()
-	private val netExecutor = Executors.newSingleThreadExecutor()
+	// İki çeviri aynı anda gidebilsin: biri yavaş kalırsa sıradaki replik onu beklemesin
+	private val netExecutor = Executors.newFixedThreadPool(2)
 	private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
 	private val cache = LruCache<String, String>(800)
 
@@ -137,6 +139,8 @@ class SubtitleEngine(
 	private var bitmap: Bitmap? = null
 	private var cleanBitmap: Bitmap? = null
 	@Volatile private var lastMainSpeakerAt = -CONVERSATION_MS
+	private var emptyCleanReads = 0
+	private var rawHitAt = -100_000L
 
 	// Okuma durumu (sadece ocrExecutor'da değişir)
 	private var lastSeenKey: String? = null
@@ -264,7 +268,16 @@ class SubtitleEngine(
 				try
 				{
 					val found = TextUtil.clean(if(scanArea != null) scanSubtitle(text, image, scanArea) else extractSubtitle(text, image.width))
+					// Ham görüntüyle ikinci okuma TV'de zaman alır: sadece arada bir (her 3 boş okumada bir)
+					// ya da son 10 saniyede ham okuma işe yaradıysa yapılır
 					if(!raw && fallback != null && TextUtil.letterCount(found) < 2)
+						emptyCleanReads++
+					else if(!raw)
+						emptyCleanReads = 0
+					val tryRaw = emptyCleanReads % 3 == 1 || SystemClock.elapsedRealtime() - rawHitAt < 10_000
+					if(raw && TextUtil.letterCount(found) >= 4)
+						rawHitAt = SystemClock.elapsedRealtime()
+					if(!raw && fallback != null && TextUtil.letterCount(found) < 2 && tryRaw)
 					{
 						next = true
 						process(fallback, started, scanArea, raw = true)
@@ -494,7 +507,9 @@ class SubtitleEngine(
 			return
 		}
 		netExecutor.execute {
+			val t0 = SystemClock.elapsedRealtime()
 			val r = EfexClient.translate(appContext, missing.map { parts[it].line })
+			debug("Sunucu ${SystemClock.elapsedRealtime() - t0} ms")
 			val result = r.value
 			if(result == null)
 			{
@@ -556,13 +571,11 @@ class SubtitleEngine(
 
 	private fun showSubtitle(text: CharSequence)
 	{
+		// Beklemeden göster (eskiden 120 ms'lik yumuşak geçiş vardı)
+		subtitleView.animate().cancel()
+		subtitleView.alpha = 1f
 		subtitleView.text = text
-		if(subtitleView.visibility != View.VISIBLE)
-		{
-			subtitleView.alpha = 0f
-			subtitleView.visibility = View.VISIBLE
-			subtitleView.animate().alpha(1f).setDuration(120).start()
-		}
+		subtitleView.visibility = View.VISIBLE
 	}
 
 	private fun hideSubtitle()
