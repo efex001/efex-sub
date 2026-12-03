@@ -68,6 +68,11 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 {
 	companion object
 	{
+		/** TV kumandasının tuşları (oyun kolu değil) */
+		private val REMOTE_KEYS = setOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_BACK,
+			KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT,
+			KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_NUMPAD_ENTER)
+
 		private const val TAG = "StreamActivity"
 		private const val HINT_SHORT_MS = 2500L
 		private const val HINT_LONG_MS = 4000L
@@ -1077,14 +1082,14 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 		// Super resolution can be turned off and on to compare, when this stream uses it
 		val upscalingEnabled = videoRenderer?.takeIf { it.upscalingAvailable }?.upscalingEnabled
 		val items = listOfNotNull<Pair<String, () -> Unit>>(
-			getString(R.string.action_stream_menu_resume) to {},
-			getString(R.string.button_ps) to { pressPsButton() },
+			"Devam et" to {},
+			"PS tuşu" to { pressPsButton() },
 			"Efex Sub altyazı ayarları" to { showEfexSettings() },
 			getString(if(statsVisible) R.string.action_hide_stats else R.string.action_show_stats) to { setStatsVisible(!statsVisible) },
 			upscalingEnabled?.let { enabled ->
 				getString(if(enabled) R.string.action_upscaling_off else R.string.action_upscaling_on) to { setUpscalingEnabled(!enabled) }
 			},
-			getString(R.string.action_quit_session) to { finish() })
+			"Oyundan çık (bağlantıyı kes)" to { finish() })
 		dialog = MaterialAlertDialogBuilder(this)
 			.setTitle(title)
 			.setItems(items.map { it.first }.toTypedArray()) { _, which -> items[which].second() }
@@ -1358,7 +1363,21 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 
 	private fun adjustStreamViewAspect() = adjustSurfaceViewAspect()
 
-	override fun dispatchKeyEvent(event: KeyEvent) = viewModel.input.dispatchKeyEvent(event) || super.dispatchKeyEvent(event)
+	override fun dispatchKeyEvent(event: KeyEvent): Boolean
+	{
+		// Efex Sub yan hesap yönetimi: kol PS5'e bağlı, TV'de sadece kumanda var. Kumandanın tuşları PS5'e
+		// (yan hesabın kolu olarak) gitmez; OK / Geri / Menü / yön tuşları Efex Sub menüsünü açar.
+		val src = event.source
+		val gamepad = src and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD
+			|| src and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK
+		if(!gamepad && event.keyCode in REMOTE_KEYS)
+		{
+			if(event.action == KeyEvent.ACTION_UP && dialog == null)
+				showStreamMenu()
+			return true
+		}
+		return viewModel.input.dispatchKeyEvent(event) || super.dispatchKeyEvent(event)
+	}
 	override fun onGenericMotionEvent(event: MotionEvent) = viewModel.input.onGenericMotionEvent(event) || super.onGenericMotionEvent(event)
 
 	// Clicks of a controller touchpad that Android made a mouse pointer must not reach the views
