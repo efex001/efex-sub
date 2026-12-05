@@ -172,7 +172,7 @@ public sealed class SubtitleEngine : IDisposable
 		var picked = lines.Where(l =>
 		{
 			float cx = (l.Box.X + l.Box.Width / 2) / width;
-			return cx is >= 0.15f and <= 0.85f && TextUtil.LetterCount(l.Text) >= 2;
+			return cx is >= 0.15f and <= 0.85f && TextUtil.LetterCount(l.Text) >= 2 && !TextUtil.IsSystemText(l.Text);
 		});
 		return TextUtil.CollapseSpaces(string.Join(" ", ReadingOrder(picked).Select(l => l.Text.Trim())));
 	}
@@ -205,7 +205,7 @@ public sealed class SubtitleEngine : IDisposable
 		var lines = all.Where(l =>
 		{
 			float cx = (l.Box.X + l.Box.Width / 2) / w;
-			return cx is >= 0.3f and <= 0.7f && TextUtil.LetterCount(l.Text) >= 2;
+			return cx is >= 0.3f and <= 0.7f && TextUtil.LetterCount(l.Text) >= 2 && !TextUtil.IsSystemText(l.Text);
 		}).OrderByDescending(l => l.Box.Bottom).ToList();
 		if(lines.Count == 0)
 			return "";

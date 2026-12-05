@@ -51,6 +51,14 @@ public static class TextUtil
 		return prev[b.Length];
 	}
 
+	// Windows'un ekrana yazdığı ve oyunun altyazısı olmayan yazılar: "Windows'u etkinleştir / Ayarlar'a gidin",
+	// "Activate Windows / Go to Settings to activate Windows" (etkinleştirilmemiş Windows'un köşe yazısı)
+	static readonly Regex systemText = new(
+		@"activate\s*windows|go\s*to\s*settings|windows'?\s*[uü]\s*etkin|etkinle[sş]tir|ayarlar'?\s*a\s*gid|to\s*activate",
+		RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+	public static bool IsSystemText(string line) => systemText.IsMatch(line);
+
 	/** Oyun altyazısında olmayan karakterler (•ÅÜ…) OCR çöpüdür: atılır */
 	public static string Clean(string s)
 	{

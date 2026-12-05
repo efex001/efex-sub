@@ -74,6 +74,7 @@ static class SelfTest
 		Check("iki noktasız kalabalık adı", wk.Name == "İşçiler" && wk.Line == "What? You need something?", $"{wk.Name}|{wk.Line}");
 		Check("dil ibaresi atılır", SpeakerName.Parse("Workers: In Spanish: Crazy bitch.").Line == "Crazy bitch.");
 		Check("başı bozuk aynı replik", TextUtil.SameLine(TextUtil.KeyOf("Morning, y'all."), TextUtil.KeyOf("I uc ia . Morning, y'all.")) && TextUtil.SameLine(TextUtil.KeyOf("wcgrker ; Not today, man."), TextUtil.KeyOf("Not today, man.")));
+		Check("Windows etkinleştir yazısı okunmaz", TextUtil.IsSystemText("Windows'u etkinleştirin") && TextUtil.IsSystemText("Windows'u etkinlestirmek icin Ayarlar'a gidin.") && TextUtil.IsSystemText("Activate Windows") && TextUtil.IsSystemText("Go to Settings to activate Windows.") && !TextUtil.IsSystemText("Lucia: Close the windows, it's cold."));
 		Check("sadece ad", SpeakerName.IsNameOnly("Lucia:") && !SpeakerName.IsNameOnly("Lucia: Hi."));
 
 		// Görüntü alanı

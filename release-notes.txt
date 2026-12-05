@@ -1,4 +1,5 @@
-Efex Sub 0.8.7
+Efex Sub 0.8.8
+- PC: Windows'un "Windows'u etkinleştir" köşe yazısı artık altyazı sanılıp çevrilmiyor.
 - TV: altyazı daha hızlı çıkıyor (gereksiz ikinci okuma azaltıldı, okuma hızlandı, çeviriler beklemeden paralel gidiyor, altyazı geçiş efekti beklemeden görünüyor).
 - TV: kol PS5'te (yan hesap yöntemi) iken kumandanın OK / Geri tuşu Efex Sub menüsünü açar; kumanda tuşları artık oyuna gitmez. Menü Türkçe.
 - Altyazının arkasındaki oyun görüntüsü silinip sadece yazı okunuyor: bozuk okumalar büyük ölçüde bitti.
